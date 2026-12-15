@@ -39,7 +39,7 @@
 | --- | --- | --- |
 | `image` | `minimal-cli` | `minimal-cli`、`cli`、`cinnamon` |
 | `release` | `debian-trixie` | `debian-bookworm`、`debian-trixie`、`debian-forky`、`debian-sid`、`ubuntu-resolute`、`ubuntu-noble` |
-| `branch` | `current` | 板级配置只支持 `current`（内核 6.18） |
+| `branch` | `current` | `current`（内核 6.18）、`edge`（内核 7.3） |
 | `armbian_ref` | `main` | armbian/build 的分支、标签或提交，建议固定用于复现 |
 | `compress` | `sha,xz` | 传给 `COMPRESS_OUTPUTIMAGE` |
 
@@ -75,7 +75,7 @@
 
 ## 镜像内容
 
-- 内核：meson64 `current`，板级 DTS 为 `meson-gxl-s905w-networktermination`，基于 p212 1G 参考设计。
+- 内核：meson64 `current`（6.18）或 `edge`（7.3），板级 DTS 为 `meson-gxl-s905w-networktermination`，基于 p212 1G 参考设计。
 - 网络：没有烧录原厂 MAC 的盒子，MAC 由 eMMC CID 派生，唯一且重刷不变。
 - 启动：保留原厂 U-Boot。线刷包写入原厂 bootloader 和分区布局，不替换成主线 U-Boot。
 - 安装：自带 `armbian-install-emmc`，`armbian-config` 的安装菜单已指向它。

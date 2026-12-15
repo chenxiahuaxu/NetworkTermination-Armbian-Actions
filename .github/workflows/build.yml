@@ -30,6 +30,7 @@ on:
         default: current
         options:
           - current
+          - edge
       armbian_ref:
         description: 'armbian/build ref (branch, tag or commit)'
         type: string

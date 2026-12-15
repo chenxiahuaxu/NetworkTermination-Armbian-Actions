@@ -28,6 +28,17 @@
 			reg = <0x0 0x6>;
 		};
 	};
+
+	/* Factory "sysled": GPIODV_24, active low. */
+	leds {
+		compatible = "gpio-leds";
+
+		led-status {
+			label = "status";
+			gpios = <&gpio GPIODV_24 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "heartbeat";
+		};
+	};
 };
 
 /* The p212 u-boot looks this node up by name before it starts a kernel. */
