@@ -28,24 +28,22 @@
 
 1. Fork 本仓库，或把代码推到自己的 GitHub 仓库。
 2. 打开 **Actions** → **Build NetworkTermination Armbian** → **Run workflow**。
-3. 选择 `image`、`distro` 与对应的 release，运行。
+3. 选择 `image` 与 `release`，运行。
 4. 构建结束后，在 Releases 或本次运行的 Artifacts 里下载镜像。
 
-默认值：`minimal-cli` + Debian `trixie` + `current`，对应一个精简命令行的 Debian 13 镜像。
+默认值：`minimal-cli` + `debian-trixie` + `current`，对应一个精简命令行的 Debian 13 镜像。
 
 ## 输入项
 
 | 输入 | 默认 | 说明 |
 | --- | --- | --- |
 | `image` | `minimal-cli` | `minimal-cli`、`cli`、`cinnamon` |
-| `distro` | `debian` | `debian`、`ubuntu`，决定下面哪个 release 生效 |
-| `debian_release` | `trixie` | `bookworm`、`trixie`、`forky`、`sid` |
-| `ubuntu_release` | `resolute` | `resolute`、`noble` |
+| `release` | `debian-trixie` | `debian-bookworm`、`debian-trixie`、`debian-forky`、`debian-sid`、`ubuntu-resolute`、`ubuntu-noble` |
 | `branch` | `current` | 板级配置只支持 `current`（内核 6.18） |
 | `armbian_ref` | `main` | armbian/build 的分支、标签或提交，建议固定用于复现 |
 | `compress` | `sha,xz` | 传给 `COMPRESS_OUTPUTIMAGE` |
 
-构建统一带 `EXPERT=yes`，`bookworm`、`forky`、`sid` 这类 csc release 也能直接选；已 eos 的 release（`jammy`、`focal`、`bullseye` 等）不再提供。
+构建统一带 `EXPERT=yes`，`debian-bookworm`、`debian-forky`、`debian-sid` 这类 csc release 也能直接选；已 eos 的 release（`debian-bullseye`、`ubuntu-jammy` 等）不再提供。
 
 `image` 对应的构建参数：
 

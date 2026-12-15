@@ -1,6 +1,6 @@
 name: Build NetworkTermination Armbian
 
-run-name: NetworkTermination ${{ inputs.image || 'minimal-cli' }} ${{ (inputs.distro == 'ubuntu' && inputs.ubuntu_release) || inputs.debian_release }} (${{ inputs.branch || 'current' }})
+run-name: NetworkTermination ${{ inputs.image || 'minimal-cli' }} ${{ inputs.release || 'debian-trixie' }} (${{ inputs.branch || 'current' }})
 
 on:
   workflow_dispatch:
@@ -13,29 +13,17 @@ on:
           - minimal-cli
           - cli
           - cinnamon
-      distro:
-        description: 'Userspace distribution'
+      release:
+        description: 'debian-* = Debian, ubuntu-* = Ubuntu'
         type: choice
-        default: debian
+        default: debian-trixie
         options:
-          - debian
-          - ubuntu
-      debian_release:
-        description: 'Debian release, used when distro is debian'
-        type: choice
-        default: trixie
-        options:
-          - bookworm
-          - trixie
-          - forky
-          - sid
-      ubuntu_release:
-        description: 'Ubuntu release, used when distro is ubuntu'
-        type: choice
-        default: resolute
-        options:
-          - resolute
-          - noble
+          - debian-trixie
+          - debian-forky
+          - debian-sid
+          - debian-bookworm
+          - ubuntu-resolute
+          - ubuntu-noble
       branch:
         description: 'Armbian kernel branch'
         type: choice
@@ -73,9 +61,7 @@ env:
   TZ: Asia/Shanghai
   DEBIAN_FRONTEND: noninteractive
   ARMBIAN_BRANCH: ${{ inputs.branch || 'current' }}
-  DISTRO: ${{ inputs.distro || 'debian' }}
-  DEBIAN_RELEASE: ${{ inputs.debian_release || 'trixie' }}
-  UBUNTU_RELEASE: ${{ inputs.ubuntu_release || 'resolute' }}
+  RELEASE_SPEC: ${{ inputs.release || 'debian-trixie' }}
   IMAGE: ${{ inputs.image || 'minimal-cli' }}
   ARMBIAN_REF: ${{ inputs.armbian_ref || 'main' }}
   COMPRESS: ${{ inputs.compress || 'sha,xz' }}
@@ -164,10 +150,10 @@ jobs:
       - name: Resolve userspace release
         run: |
           set -euo pipefail
-          case "$DISTRO" in
-            debian) echo "RELEASE=$DEBIAN_RELEASE" >> "$GITHUB_ENV" ;;
-            ubuntu) echo "RELEASE=$UBUNTU_RELEASE" >> "$GITHUB_ENV" ;;
-            *) echo "Unknown distro: $DISTRO" >&2; exit 1 ;;
+          case "$RELEASE_SPEC" in
+            debian-*) echo "RELEASE=${RELEASE_SPEC#debian-}" >> "$GITHUB_ENV" ;;
+            ubuntu-*) echo "RELEASE=${RELEASE_SPEC#ubuntu-}" >> "$GITHUB_ENV" ;;
+            *) echo "Unknown release: $RELEASE_SPEC" >&2; exit 1 ;;
           esac
           grep '^RELEASE=' "$GITHUB_ENV"
 
