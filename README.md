@@ -1,0 +1,98 @@
+# NetworkTermination Armbian Actions
+
+> *「把 NetworkTermination 盒子要的 Armbian 镜像和线刷包交给云端编译，本地只需要一个浏览器。」*
+
+[![Build NetworkTermination Armbian](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/actions/workflows/build.yml/badge.svg)](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/actions/workflows/build.yml)
+
+**为 NetworkTermination（Amlogic S905W，p212 1G 版型）构建 Armbian 镜像与 Amlogic USB 线刷包。**
+
+[产物](#产物) · [快速开始](#快速开始) · [输入项](#输入项) · [刷机](#刷机) · [镜像内容](#镜像内容) · [本地编译](#本地编译)
+
+---
+
+## 产物
+
+`output/images/`：
+
+| 文件 | 用途 |
+| --- | --- |
+| `*.img` / `*.img.xz` | U 盘/SD 启动镜像；`compress` 含 `xz` 时生成压缩包 |
+| `*.img.sha` / `*.img.xz.sha` | 镜像 SHA256 校验 |
+| `*.img.txt` | 镜像元数据 |
+| `*.burn.img` | Amlogic USB Burning Tool 线刷包，写回原厂 U-Boot 与分区布局 |
+| `*.burn.img.sha` | 线刷包 SHA256 校验 |
+
+每次构建同时上传 artifact，并按 tag `networktermination-<release>-<branch>-<日期>-<run>` 发布到 Releases。构建失败时上传 `output/logs` 与 `output/info`。
+
+## 快速开始
+
+1. Fork 本仓库，或把代码推到自己的 GitHub 仓库。
+2. 打开 **Actions** → **Build NetworkTermination Armbian** → **Run workflow**。
+3. 选择 `image` 与 `release`，运行。
+4. 构建结束后，在 Releases 或本次运行的 Artifacts 里下载镜像。
+
+默认值：`cli` + `bookworm` + `current`，对应一个带命令行的 Debian 12 镜像。
+
+## 输入项
+
+| 输入 | 默认 | 说明 |
+| --- | --- | --- |
+| `image` | `cli` | `minimal-cli`、`cli`、`cinnamon` |
+| `release` | `bookworm` | `bookworm`、`noble`、`trixie` |
+| `branch` | `current` | 板级配置只支持 `current`（内核 6.18） |
+| `armbian_ref` | `main` | armbian/build 的分支、标签或提交，建议固定用于复现 |
+| `compress` | `sha,xz` | 传给 `COMPRESS_OUTPUTIMAGE` |
+
+`image` 对应的构建参数：
+
+| image | BUILD_MINIMAL | BUILD_DESKTOP |
+| --- | --- | --- |
+| `minimal-cli` | `yes` | `no` |
+| `cli` | `no` | `no` |
+| `cinnamon` | `no` | `cinnamon` |
+
+构建由三种方式触发：
+
+- 手动：Actions 页面 **Run workflow**
+- 推送：`main` 分支改动 `config/`、`extensions/`、`patch/`、`userpatches/` 或工作流文件
+- 定时：每周六 18:30 UTC
+
+## 刷机
+
+**线刷（推荐）**
+
+1. USB Burning Tool 导入 `*.burn.img`。
+2. 勾选“擦除 flash”，不勾“擦除 bootloader”。
+3. HDMI 口插短接神器，双公头 USB 线连接盒子外侧 USB2 口和电脑；工具显示“连接成功”。
+4. 烧录完成后自动重启，直接进入 eMMC 上的 Armbian。
+
+**U 盘/SD 启动**
+
+用 balenaEtcher 或 `dd` 写入 `*.img` 或 `*.img.xz`，插到盒子上电启动。
+系统起来后可运行 `armbian-install-emmc`，把当前系统写入 eMMC。
+
+## 镜像内容
+
+- 内核：meson64 `current`，板级 DTS 为 `meson-gxl-s905w-networktermination`，基于 p212 1G 参考设计。
+- 网络：没有烧录原厂 MAC 的盒子，MAC 由 eMMC CID 派生，唯一且重刷不变。
+- 启动：保留原厂 U-Boot。线刷包写入原厂 bootloader 和分区布局，不替换成主线 U-Boot。
+- 安装：自带 `armbian-install-emmc`，`armbian-config` 的安装菜单已指向它。
+- 线刷包与 U 盘镜像同源，只差布局和引导方式。
+
+硬件范围：HDMI、以太网、两个 USB2.0、eMMC。原厂设计里的 SDIO WiFi、蓝牙、红外、ADC 按键没有装配。
+
+## 本地编译
+
+在仓库根目录执行：
+
+```bash
+git clone --depth=1 https://github.com/armbian/build.git /mnt/workdir/build
+for dir in config extensions patch userpatches; do
+  cp -a "$dir/." "/mnt/workdir/build/$dir/"
+done
+mkdir -p /mnt/workdir/build/cache/sources
+git clone --depth=1 https://github.com/LibreELEC/amlogic-boot-fip.git /mnt/workdir/build/cache/sources/amlogic-boot-fip
+cd /mnt/workdir/build
+PESTER_TERMINAL=no ./compile.sh build BOARD=networktermination BRANCH=current \
+  RELEASE=bookworm BUILD_MINIMAL=no BUILD_DESKTOP=no KERNEL_CONFIGURE=no PREFER_DOCKER=no
+```

@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * NetworkTermination, Amlogic S905W on the p212 1G reference design.
+ * HDMI, Ethernet, two USB2.0 ports and eMMC. The reference design's SDIO
+ * WiFi, Bluetooth, IR receiver and ADC keypad are not fitted.
+ */
+
+/dts-v1/;
+
+#include "meson-gxl-s905x-p212.dts"
+
+/ {
+	compatible = "networktermination,networktermination", "amlogic,s905w", "amlogic,meson-gxl";
+	model = "NetworkTermination";
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x0 0x0 0x40000000>;
+	};
+
+	emmc-mac {
+		compatible = "amlogic,meson-gxl-emmc-mac";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		read-only;
+
+		emmc_mac: mac-address@0 {
+			reg = <0x0 0x6>;
+		};
+	};
+};
+
+/* The p212 u-boot looks this node up by name before it starts a kernel. */
+&{/reserved-memory} {
+	/delete-node/ secmon@5000000;
+
+	linux,secmon {
+		compatible = "amlogic, aml_secmon_memory";
+		no-map;
+		reg = <0x0 0x5000000 0x0 0x300000>;
+	};
+};
+
+&ethmac {
+	nvmem-cells = <&emmc_mac>;
+	nvmem-cell-names = "mac-address";
+};
+
+/* U-Boot's serial fallback is unreliable on this BL31, and the
+ * local-mac-address it writes wins over nvmem; drop the alias. */
+&{/aliases} {
+	/delete-property/ ethernet0;
+};
+
+/* No CVBS jack. The dummy connector reports "connected" and takes the
+ * console; its VENC never signals vblank, so every commit stalls. */
+&{/} {
+	/delete-node/ cvbs-connector;
+};
+
+&cvbs_vdac_port {
+	/delete-node/ endpoint;
+};
+
+&ir {
+	status = "disabled";
+};
+
+/* PWM_E drives the absent SDIO WiFi clock; disable it and its consumers. */
+&pwm_ef {
+	status = "disabled";
+};
+
+&wifi32k {
+	status = "disabled";
+};
+
+&sdio_pwrseq {
+	status = "disabled";
+};
+
+&saradc {
+	status = "disabled";
+};
+
+&sd_emmc_a {
+	status = "disabled";
+};
+
+/* The GXL gpio interrupt controller cannot take the card detect IRQ
+ * trigger type, so the SD host falls back too late to be polled. */
+&sd_emmc_b {
+	/delete-property/ cd-gpios;
+	broken-cd;
+};
+
+&uart_A {
+	status = "disabled";
+};
+
+/* The reference design runs the eMMC at 100 MHz without HS200. */
+&sd_emmc_c {
+	max-frequency = <100000000>;
+	/delete-property/ mmc-ddr-1_8v;
+	/delete-property/ mmc-hs200-1_8v;
+
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	/* Same as the factory MPT, with the unused vendor/odm/data tail in system. */
+	card@0 {
+		compatible = "mmc-card";
+		reg = <0>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <2>;
+			#size-cells = <2>;
+
+			partition@0 {
+				label = "bootloader";
+				reg = <0x0 0x0 0x0 0x400000>;
+			};
+
+			partition@2400000 {
+				label = "reserved";
+				reg = <0x0 0x2400000 0x0 0x4000000>;
+			};
+
+			partition@6c00000 {
+				label = "cache";
+				reg = <0x0 0x6c00000 0x0 0x20000000>;
+			};
+
+			partition@27400000 {
+				label = "env";
+				reg = <0x0 0x27400000 0x0 0x800000>;
+			};
+
+			partition@28400000 {
+				label = "logo";
+				read-only;
+				reg = <0x0 0x28400000 0x0 0x2000000>;
+			};
+
+			partition@2ac00000 {
+				label = "recovery";
+				read-only;
+				reg = <0x0 0x2ac00000 0x0 0x2000000>;
+			};
+
+			partition@2d400000 {
+				label = "rsv";
+				read-only;
+				reg = <0x0 0x2d400000 0x0 0x800000>;
+			};
+
+			partition@2e400000 {
+				label = "tee";
+				read-only;
+				reg = <0x0 0x2e400000 0x0 0x800000>;
+			};
+
+			partition@2f400000 {
+				label = "crypt";
+				read-only;
+				reg = <0x0 0x2f400000 0x0 0x2000000>;
+			};
+
+			partition@31c00000 {
+				label = "misc";
+				read-only;
+				reg = <0x0 0x31c00000 0x0 0x2000000>;
+			};
+
+			partition@34400000 {
+				label = "boot";
+				reg = <0x0 0x34400000 0x0 0x2000000>;
+			};
+
+			partition@36c00000 {
+				label = "system";
+				reg = <0x0 0x36c00000 0x1 0x9b400000>;
+			};
+		};
+	};
+};

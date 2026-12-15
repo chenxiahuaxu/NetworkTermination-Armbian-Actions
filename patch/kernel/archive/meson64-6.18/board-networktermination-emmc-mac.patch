@@ -1,0 +1,172 @@
+diff --git a/drivers/nvmem/Kconfig b/drivers/nvmem/Kconfig
+index 11b0987..6e67e20 100644
+--- a/drivers/nvmem/Kconfig
++++ b/drivers/nvmem/Kconfig
+@@ -209,6 +209,17 @@ config NVMEM_MESON_MX_EFUSE
+ 	  This driver can also be built as a module. If so, the module
+ 	  will be called nvmem_meson_mx_efuse.
+ 
++config NVMEM_MESON_EMMC_MAC
++	bool "Ethernet address derived from the eMMC serial"
++	depends on ARCH_MESON || COMPILE_TEST
++	depends on BLOCK
++	depends on MMC
++	help
++	  Some Amlogic boards come without a programmed MAC address and
++	  without a persistent bootloader environment.  This driver exposes
++	  an Ethernet address derived from the eMMC CID, which is unique per
++	  card and survives reflashing.
++
+ config NVMEM_MICROCHIP_OTPC
+ 	tristate "Microchip OTPC support"
+ 	depends on ARCH_AT91 || COMPILE_TEST
+diff --git a/drivers/nvmem/Makefile b/drivers/nvmem/Makefile
+index 70a4464..5a7575c 100644
+--- a/drivers/nvmem/Makefile
++++ b/drivers/nvmem/Makefile
+@@ -44,6 +44,8 @@ obj-$(CONFIG_NVMEM_MESON_EFUSE)		+= nvmem_meson_efuse.o
+ nvmem_meson_efuse-y			:= meson-efuse.o
+ obj-$(CONFIG_NVMEM_MESON_MX_EFUSE)	+= nvmem_meson_mx_efuse.o
+ nvmem_meson_mx_efuse-y			:= meson-mx-efuse.o
++obj-$(CONFIG_NVMEM_MESON_EMMC_MAC)	+= nvmem_meson_emmc_mac.o
++nvmem_meson_emmc_mac-y			:= meson-emmc-mac.o
+ obj-$(CONFIG_NVMEM_MICROCHIP_OTPC)	+= nvmem-microchip-otpc.o
+ nvmem-microchip-otpc-y			:= microchip-otpc.o
+ obj-$(CONFIG_NVMEM_MTK_EFUSE)		+= nvmem_mtk-efuse.o
+diff --git a/drivers/nvmem/meson-emmc-mac.c b/drivers/nvmem/meson-emmc-mac.c
+new file mode 100644
+index 0000000..5ecc4e1
+--- /dev/null
++++ b/drivers/nvmem/meson-emmc-mac.c
+@@ -0,0 +1,131 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Ethernet address derived from the eMMC CID.
++ *
++ * Boards that ship neither a programmed MAC address nor a persistent
++ * bootloader environment still want the same address across reboots.  The
++ * card serial number is unique per part and survives reflashing.
++ */
++
++#include <linux/blkdev.h>
++#include <linux/device/class.h>
++#include <linux/etherdevice.h>
++#include <linux/mmc/card.h>
++#include <linux/mutex.h>
++#include <linux/nvmem-provider.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/slab.h>
++
++static const char *const emmc_blocks[] = { "mmcblk0", "mmcblk1", "mmcblk2" };
++
++struct meson_emmc_mac {
++	struct device *dev;
++	struct mutex lock;	/* protects mac */
++	u8 mac[ETH_ALEN];
++	bool have_mac;
++};
++
++static int meson_emmc_mac_read(void *priv, unsigned int off, void *val,
++			       size_t bytes)
++{
++	struct meson_emmc_mac *m = priv;
++	struct mmc_card *card;
++	struct device *d;
++	u32 serial = 0;
++	bool found = false;
++	int ret = 0;
++	int i;
++
++	if (off + bytes > ETH_ALEN)
++		return -EINVAL;
++
++	mutex_lock(&m->lock);
++	if (!m->have_mac) {
++		for (i = 0; i < ARRAY_SIZE(emmc_blocks); i++) {
++			d = class_find_device_by_name(&block_class,
++						      emmc_blocks[i]);
++			if (!d)
++				continue;
++			if (d->parent) {
++				card = container_of(d->parent, struct mmc_card,
++						    dev);
++				if (card->type == MMC_TYPE_MMC) {
++					found = true;
++					serial = card->cid.serial;
++					put_device(d);
++					break;
++				}
++			}
++			put_device(d);
++		}
++
++		if (!found) {
++			ret = -EPROBE_DEFER;
++			goto out;
++		}
++		if (!serial) {
++			ret = -ENODEV;
++			goto out;
++		}
++
++		m->mac[0] = 0x02;
++		m->mac[1] = 0x00;
++		m->mac[2] = serial >> 24;
++		m->mac[3] = serial >> 16;
++		m->mac[4] = serial >> 8;
++		m->mac[5] = serial;
++		m->have_mac = true;
++		dev_info(m->dev, "ethaddr %pM from eMMC serial %08x\n",
++			 m->mac, serial);
++	}
++	memcpy(val, m->mac + off, bytes);
++out:
++	mutex_unlock(&m->lock);
++	return ret;
++}
++
++static int meson_emmc_mac_probe(struct platform_device *pdev)
++{
++	struct nvmem_config cfg = {};
++	struct meson_emmc_mac *m;
++	struct nvmem_device *nvmem;
++
++	m = devm_kzalloc(&pdev->dev, sizeof(*m), GFP_KERNEL);
++	if (!m)
++		return -ENOMEM;
++
++	m->dev = &pdev->dev;
++	mutex_init(&m->lock);
++
++	cfg.name = "meson-emmc-mac";
++	cfg.dev = &pdev->dev;
++	cfg.add_legacy_fixed_of_cells = true;
++	cfg.priv = m;
++	cfg.reg_read = meson_emmc_mac_read;
++	cfg.size = ETH_ALEN;
++	cfg.word_size = 1;
++	cfg.stride = 1;
++	cfg.read_only = true;
++
++	nvmem = devm_nvmem_register(&pdev->dev, &cfg);
++	return PTR_ERR_OR_ZERO(nvmem);
++}
++
++static const struct of_device_id meson_emmc_mac_of_match[] = {
++	{ .compatible = "amlogic,meson-gxl-emmc-mac" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, meson_emmc_mac_of_match);
++
++static struct platform_driver meson_emmc_mac_driver = {
++	.probe = meson_emmc_mac_probe,
++	.driver = {
++		.name = "meson-emmc-mac",
++		.of_match_table = meson_emmc_mac_of_match,
++	},
++};
++module_platform_driver(meson_emmc_mac_driver);
++
++MODULE_DESCRIPTION("Ethernet address derived from the eMMC serial");
++MODULE_LICENSE("GPL");

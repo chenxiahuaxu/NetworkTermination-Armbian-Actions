@@ -1,0 +1,20 @@
+# Amlogic S905W PCDN box on the p212 1G reference design
+BOARD_NAME="networktermination"
+BOARDFAMILY="meson-gxl"
+BOARD_VENDOR="amlogic"
+BOARD_MAINTAINER="chenxiahuaxu"
+INTRODUCED="2021"
+KERNEL_TARGET="current"
+KERNEL_TEST_TARGET="current"
+FULL_DESKTOP="yes"
+ASOUND_STATE="asound.state.mesongx"
+BOOTCONFIG="none"
+BOOTSIZE="512"
+BOOTFS_TYPE="fat"
+BOOT_FDT_FILE="amlogic/meson-gxl-s905w-networktermination.dtb"
+BOOT_LOGO="yes"
+SRC_EXTLINUX="yes"
+SRC_CMDLINE='rootflags=data=writeback console=ttyAML0,115200n8 console=tty0'
+
+enable_extension "networktermination-boot"
+enable_extension "networktermination-burn"

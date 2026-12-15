@@ -1,0 +1,201 @@
+name: Build NetworkTermination Armbian
+
+run-name: NetworkTermination ${{ inputs.image || 'cli' }} ${{ inputs.release || 'bookworm' }} (${{ inputs.branch || 'current' }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: 'Image flavour'
+        type: choice
+        default: cli
+        options:
+          - minimal-cli
+          - cli
+          - cinnamon
+      release:
+        description: 'Userspace release'
+        type: choice
+        default: bookworm
+        options:
+          - bookworm
+          - noble
+          - trixie
+      branch:
+        description: 'Armbian kernel branch'
+        type: choice
+        default: current
+        options:
+          - current
+      armbian_ref:
+        description: 'armbian/build ref (branch, tag or commit)'
+        type: string
+        default: main
+      compress:
+        description: 'COMPRESS_OUTPUTIMAGE'
+        type: string
+        default: sha,xz
+  push:
+    branches:
+      - main
+    paths:
+      - 'config/**'
+      - 'extensions/**'
+      - 'patch/**'
+      - 'userpatches/**'
+      - '.github/workflows/**'
+  schedule:
+    - cron: '30 18 * * 6'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  DEBIAN_FRONTEND: noninteractive
+  ARMBIAN_BRANCH: ${{ inputs.branch || 'current' }}
+  RELEASE: ${{ inputs.release || 'bookworm' }}
+  IMAGE: ${{ inputs.image || 'cli' }}
+  ARMBIAN_REF: ${{ inputs.armbian_ref || 'main' }}
+  COMPRESS: ${{ inputs.compress || 'sha,xz' }}
+  WORKDIR: /mnt/workdir
+  BUILD_DIR: /mnt/workdir/build
+  FIP_COMMIT: c592f26d9927719ec68096538dc19b1cf4d031c2
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo swapoff -a || true
+          sudo rm -f /swapfile
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force || true
+          df -hT /mnt
+
+      - name: Clone armbian/build
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$WORKDIR"
+          sudo chown "$USER:$GROUPS" "$WORKDIR"
+          cd "$WORKDIR"
+          if git clone --quiet --depth=1 --branch "$ARMBIAN_REF" https://github.com/armbian/build.git build 2>/dev/null; then
+            echo "Cloned ref $ARMBIAN_REF"
+          else
+            echo "Ref $ARMBIAN_REF is not a branch or tag, fetching it as a commit"
+            rm -rf build
+            git init --quiet build
+            git -C build remote add origin https://github.com/armbian/build.git
+            git -C build fetch --quiet --depth=1 origin "$ARMBIAN_REF"
+            git -C build checkout --quiet FETCH_HEAD
+          fi
+          test -f build/compile.sh
+          git -C build log -1 --format='ARMBIAN_SHA=%h' >> "$GITHUB_ENV"
+
+      - name: Fetch Amlogic GXL reference BL2
+        run: |
+          set -euo pipefail
+          fip="$BUILD_DIR/cache/sources/amlogic-boot-fip"
+          mkdir -p "$BUILD_DIR/cache/sources"
+          git init --quiet "$fip"
+          git -C "$fip" remote add origin https://github.com/LibreELEC/amlogic-boot-fip.git
+          git -C "$fip" fetch --quiet --depth=1 origin "$FIP_COMMIT"
+          git -C "$fip" checkout --quiet FETCH_HEAD
+          test -f "$fip/p212/bl2.bin"
+          test -x "$fip/p212/aml_encrypt_gxl"
+
+      - name: Overlay board files
+        run: |
+          set -euo pipefail
+          for dir in config extensions patch userpatches; do
+            mkdir -p "$BUILD_DIR/$dir"
+            cp -a "$GITHUB_WORKSPACE/$dir/." "$BUILD_DIR/$dir/"
+          done
+          find "$BUILD_DIR/config/boards" "$BUILD_DIR/extensions" "$BUILD_DIR/patch/kernel" -name '*networktermination*' -print
+
+      - name: Map image flavour
+        run: |
+          set -euo pipefail
+          case "$IMAGE" in
+            minimal-cli)
+              echo "BUILD_MINIMAL=yes" >> "$GITHUB_ENV"
+              echo "BUILD_DESKTOP=no" >> "$GITHUB_ENV"
+              ;;
+            cli)
+              echo "BUILD_MINIMAL=no" >> "$GITHUB_ENV"
+              echo "BUILD_DESKTOP=no" >> "$GITHUB_ENV"
+              ;;
+            cinnamon)
+              echo "BUILD_MINIMAL=no" >> "$GITHUB_ENV"
+              echo "BUILD_DESKTOP=cinnamon" >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "Unknown image flavour: $IMAGE" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Compile
+        run: |
+          set -euo pipefail
+          cd "$BUILD_DIR"
+          ./compile.sh build BOARD=networktermination BRANCH="$ARMBIAN_BRANCH" RELEASE="$RELEASE" \
+            BUILD_MINIMAL="$BUILD_MINIMAL" BUILD_DESKTOP="$BUILD_DESKTOP" KERNEL_CONFIGURE=no \
+            COMPRESS_OUTPUTIMAGE="$COMPRESS" PREFER_DOCKER=no
+
+      - name: Collect artifacts
+        if: success()
+        run: |
+          set -euo pipefail
+          ls -lh "$BUILD_DIR/output/images"
+          echo "RELEASE_TAG=networktermination-${RELEASE}-${ARMBIAN_BRANCH}-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Upload artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: networktermination-${{ env.RELEASE }}-${{ env.IMAGE }}-${{ github.run_number }}
+          path: /mnt/workdir/build/output/images/*
+          retention-days: 30
+          compression-level: 0
+
+      - name: Publish release
+        if: success()
+        uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }}
+          artifacts: /mnt/workdir/build/output/images/*
+          allowUpdates: true
+          removeArtifacts: false
+          replacesArtifacts: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          body: |
+            NetworkTermination, Amlogic S905W on the p212 1G layout.
+
+            - armbian/build: ${{ env.ARMBIAN_SHA }}
+            - Branch: ${{ env.ARMBIAN_BRANCH }}
+            - Release: ${{ env.RELEASE }}
+            - Flavour: ${{ env.IMAGE }}
+
+            `.img` boots from USB or SD. `.burn.img` is for the Amlogic USB Burning Tool.
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ github.run_number }}
+          path: |
+            /mnt/workdir/build/output/logs/**
+            /mnt/workdir/build/output/info/**
+          if-no-files-found: ignore
+          retention-days: 7

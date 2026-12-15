@@ -1,0 +1,138 @@
+#!/bin/bash
+#
+# Installs the running system onto the factory eMMC partitions. There is no
+# partition table: the vendor u-boot loads emmc_autoscript from partition 11,
+# and that boots Image with the root filesystem on partition 12. The burning
+# tool overwrites the environment after every burn, so write it here.
+
+set -euo pipefail
+
+readonly BOOT_PART=11
+readonly ROOT_PART=12
+readonly ENV_PART=4
+readonly BOOT_FILES=(Image dtb.img aml_autoscript emmc_autoscript env.bin)
+readonly EXCLUDE_FILE=/usr/lib/armbian-install/exclude.txt
+
+MP=""
+
+die() {
+	echo "armbian-install-emmc: $*" >&2
+	exit 1
+}
+
+usage() {
+	cat <<-EOF
+		Usage: armbian-install-emmc [-y]
+
+		  -y  answer yes to the confirmation
+	EOF
+}
+
+cleanup() {
+	[[ -n "${MP}" ]] || return 0
+	umount "${MP}/boot" 2>/dev/null || true
+	umount "${MP}" 2>/dev/null || true
+	rmdir "${MP}" 2>/dev/null || true
+}
+
+# meson-gx.dtsi maps mmc1 to the eMMC host, so the block device name is fixed.
+# emmc_autoscript boots root=/dev/mmcblk1p12 for the same reason.
+emmc_disk() {
+	local -r disk=/dev/mmcblk1
+
+	[[ -b "${disk}p${BOOT_PART}" && -b "${disk}p${ROOT_PART}" && -b "${disk}p${ENV_PART}" ]] || return 1
+	printf '%s' "${disk}"
+}
+
+copy_system() {
+	local src="$1" dst="$2" rc
+
+	# rsync exits 24 when a source file vanishes during the copy.
+	rc=0
+	rsync -ax --delete --exclude-from="${EXCLUDE_FILE}" "${src}" "${dst}" || rc=$?
+	[[ ${rc} == 0 || ${rc} == 24 ]] || die "rsync failed with exit ${rc}"
+	rc=0
+	# Second pass picks up whatever changed while the first one ran.
+	rsync -ax --delete --exclude-from="${EXCLUDE_FILE}" "${src}" "${dst}" || rc=$?
+	[[ ${rc} == 0 || ${rc} == 24 ]] || die "rsync failed with exit ${rc}"
+}
+
+write_fstab() {
+	local mp="$1" root_dev="$2" boot_dev="$3"
+
+	cat > "${mp}/etc/fstab" <<-EOF
+		# <file system> <mount point> <type> <options> <dump> <pass>
+		UUID=$(blkid -s UUID -o value "${root_dev}") / ext4 defaults,errors=remount-ro 0 1
+		UUID=$(blkid -s UUID -o value "${boot_dev}") /boot vfat defaults 0 2
+		tmpfs /tmp tmpfs defaults,nosuid,nodev 0 0
+	EOF
+}
+
+main() {
+	local answer="" disk boot root file
+
+	case "${1:-}" in
+		"") ;;
+		-y | --yes) answer=YES ;;
+		-h | --help) usage; return 0 ;;
+		*) usage >&2; return 2 ;;
+	esac
+
+	[[ ${EUID} -eq 0 ]] || die "must run as root"
+	[[ -f "${EXCLUDE_FILE}" ]] || die "${EXCLUDE_FILE} is missing"
+	for file in mkfs.vfat mkfs.ext4 rsync blkid lsblk findmnt; do
+		command -v "${file}" >/dev/null || die "${file} is missing"
+	done
+
+	disk="$(emmc_disk)" || die "factory eMMC partitions not found"
+	boot="${disk}p${BOOT_PART}"
+	root="${disk}p${ROOT_PART}"
+	[[ "$(lsblk -ndo pkname "$(findmnt -no SOURCE /)")" != "${disk#/dev/}" ]] ||
+		die "refusing to install over the running disk"
+	if lsblk -nlo MOUNTPOINT "${disk}" | grep -q .; then
+		die "${disk} has a mounted partition"
+	fi
+
+	lsblk -o NAME,SIZE,LABEL "${disk}"
+	echo
+	echo "This erases ${boot} (FAT16) and ${root} (ext4)."
+	echo "The bootloader and the other partitions are not touched."
+	if [[ -z "${answer}" ]]; then
+		[[ -t 0 ]] || die "no terminal; pass -y"
+		read -r -p "Type YES to continue: " answer
+		[[ "${answer}" == YES ]] || return 1
+	fi
+
+	# Match the burn image: FAT16 with 8 sectors per cluster, legacy ext4.
+	mkfs.vfat -F 16 -s 8 -n BOOT "${boot}"
+	mkfs.ext4 -q -O ^64bit,^metadata_csum -L armbian "${root}"
+
+	MP="$(mktemp -d)"
+	trap cleanup EXIT
+	mount "${root}" "${MP}"
+	copy_system / "${MP}/"
+
+	mkdir -p "${MP}/boot"
+	mount "${boot}" "${MP}/boot"
+	for file in "${BOOT_FILES[@]}"; do
+		[[ -f "/boot/${file}" ]] || die "/boot/${file} is missing"
+		cp "/boot/${file}" "${MP}/boot/${file}"
+	done
+
+	write_fstab "${MP}" "${root}" "${boot}"
+
+	sync
+	umount "${MP}/boot"
+	umount "${MP}"
+	rmdir "${MP}"
+	MP=""
+
+	# The environment partition is not mounted; write the variables that start
+	# this layout.
+	dd if="/boot/env.bin" of="${disk}p${ENV_PART}" bs=64k count=1 conv=fsync
+	sync
+
+	echo "Done. Remove the installation media and power on."
+}
+
+main "$@"
