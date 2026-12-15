@@ -31,14 +31,14 @@
 3. 选择 `image` 与 `release`，运行。
 4. 构建结束后，在 Releases 或本次运行的 Artifacts 里下载镜像。
 
-默认值：`cli` + `bookworm` + `current`，对应一个带命令行的 Debian 12 镜像。
+默认值：`minimal-cli` + `trixie` + `current`，对应一个精简命令行的 Debian 13 镜像。
 
 ## 输入项
 
 | 输入 | 默认 | 说明 |
 | --- | --- | --- |
-| `image` | `cli` | `minimal-cli`、`cli`、`cinnamon` |
-| `release` | `bookworm` | `bookworm`、`noble`、`trixie` |
+| `image` | `minimal-cli` | `minimal-cli`、`cli`、`cinnamon` |
+| `release` | `trixie` | `bookworm`、`noble`、`trixie` |
 | `branch` | `current` | 板级配置只支持 `current`（内核 6.18） |
 | `armbian_ref` | `main` | armbian/build 的分支、标签或提交，建议固定用于复现 |
 | `compress` | `sha,xz` | 传给 `COMPRESS_OUTPUTIMAGE` |
@@ -94,5 +94,5 @@ mkdir -p /mnt/workdir/build/cache/sources
 git clone --depth=1 https://github.com/LibreELEC/amlogic-boot-fip.git /mnt/workdir/build/cache/sources/amlogic-boot-fip
 cd /mnt/workdir/build
 PESTER_TERMINAL=no ./compile.sh build BOARD=networktermination BRANCH=current \
-  RELEASE=bookworm BUILD_MINIMAL=no BUILD_DESKTOP=no KERNEL_CONFIGURE=no PREFER_DOCKER=no
+  RELEASE=trixie BUILD_MINIMAL=yes BUILD_DESKTOP=no KERNEL_CONFIGURE=no PREFER_DOCKER=no
 ```

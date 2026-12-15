@@ -1,6 +1,6 @@
 name: Build NetworkTermination Armbian
 
-run-name: NetworkTermination ${{ inputs.image || 'cli' }} ${{ inputs.release || 'bookworm' }} (${{ inputs.branch || 'current' }})
+run-name: NetworkTermination ${{ inputs.image || 'minimal-cli' }} ${{ inputs.release || 'trixie' }} (${{ inputs.branch || 'current' }})
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
       image:
         description: 'Image flavour'
         type: choice
-        default: cli
+        default: minimal-cli
         options:
           - minimal-cli
           - cli
@@ -16,7 +16,7 @@ on:
       release:
         description: 'Userspace release'
         type: choice
-        default: bookworm
+        default: trixie
         options:
           - bookworm
           - noble
@@ -58,8 +58,8 @@ env:
   TZ: Asia/Shanghai
   DEBIAN_FRONTEND: noninteractive
   ARMBIAN_BRANCH: ${{ inputs.branch || 'current' }}
-  RELEASE: ${{ inputs.release || 'bookworm' }}
-  IMAGE: ${{ inputs.image || 'cli' }}
+  RELEASE: ${{ inputs.release || 'trixie' }}
+  IMAGE: ${{ inputs.image || 'minimal-cli' }}
   ARMBIAN_REF: ${{ inputs.armbian_ref || 'main' }}
   COMPRESS: ${{ inputs.compress || 'sha,xz' }}
   WORKDIR: /mnt/workdir
