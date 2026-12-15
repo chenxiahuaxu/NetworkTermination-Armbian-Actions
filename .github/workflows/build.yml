@@ -32,10 +32,10 @@ on:
       ubuntu_release:
         description: 'Ubuntu release, used when distro is ubuntu'
         type: choice
-        default: noble
+        default: resolute
         options:
-          - noble
           - resolute
+          - noble
       branch:
         description: 'Armbian kernel branch'
         type: choice
@@ -75,7 +75,7 @@ env:
   ARMBIAN_BRANCH: ${{ inputs.branch || 'current' }}
   DISTRO: ${{ inputs.distro || 'debian' }}
   DEBIAN_RELEASE: ${{ inputs.debian_release || 'trixie' }}
-  UBUNTU_RELEASE: ${{ inputs.ubuntu_release || 'noble' }}
+  UBUNTU_RELEASE: ${{ inputs.ubuntu_release || 'resolute' }}
   IMAGE: ${{ inputs.image || 'minimal-cli' }}
   ARMBIAN_REF: ${{ inputs.armbian_ref || 'main' }}
   COMPRESS: ${{ inputs.compress || 'sha,xz' }}

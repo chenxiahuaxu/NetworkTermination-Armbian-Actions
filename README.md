@@ -40,7 +40,7 @@
 | `image` | `minimal-cli` | `minimal-cli`、`cli`、`cinnamon` |
 | `distro` | `debian` | `debian`、`ubuntu`，决定下面哪个 release 生效 |
 | `debian_release` | `trixie` | `bookworm`、`trixie`、`forky`、`sid` |
-| `ubuntu_release` | `noble` | `noble`、`resolute` |
+| `ubuntu_release` | `resolute` | `resolute`、`noble` |
 | `branch` | `current` | 板级配置只支持 `current`（内核 6.18） |
 | `armbian_ref` | `main` | armbian/build 的分支、标签或提交，建议固定用于复现 |
 | `compress` | `sha,xz` | 传给 `COMPRESS_OUTPUTIMAGE` |
