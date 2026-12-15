@@ -23,7 +23,7 @@ function post_family_tweaks_bsp__config_networktermination_xorg() {
 	: "${destination:?destination is not set}"
 
 	# Lima is render-only; make the display controller the primary GPU.
-	# Prefer the standard 1080p mode from EDID, without a custom timing.
+	# Leave the mode to EDID.
 	display_alert "${BOARD}" "Making the display controller the primary x.org GPU" "info"
 	run_host_command_logged mkdir -p "${destination}/etc/X11/xorg.conf.d"
 	cat <<- EOF > "${destination}/etc/X11/xorg.conf.d/02-driver.conf"
@@ -32,11 +32,6 @@ function post_family_tweaks_bsp__config_networktermination_xorg() {
 	    MatchDriver "meson"
 	    Driver "modesetting"
 	    Option "PrimaryGPU" "true"
-	EndSection
-
-	Section "Monitor"
-	    Identifier "HDMI-1"
-	    Option "PreferredMode" "1920x1080"
 	EndSection
 	EOF
 }
