@@ -1,6 +1,6 @@
 name: Build NetworkTermination Armbian
 
-run-name: NetworkTermination ${{ inputs.image || 'minimal-cli' }} ${{ inputs.release || 'trixie' }} (${{ inputs.branch || 'current' }})
+run-name: NetworkTermination ${{ inputs.image || 'minimal-cli' }} ${{ (inputs.distro == 'ubuntu' && inputs.ubuntu_release) || inputs.debian_release }} (${{ inputs.branch || 'current' }})
 
 on:
   workflow_dispatch:
@@ -13,14 +13,29 @@ on:
           - minimal-cli
           - cli
           - cinnamon
-      release:
-        description: 'Userspace release'
+      distro:
+        description: 'Userspace distribution'
+        type: choice
+        default: debian
+        options:
+          - debian
+          - ubuntu
+      debian_release:
+        description: 'Debian release, used when distro is debian'
         type: choice
         default: trixie
         options:
           - bookworm
-          - noble
           - trixie
+          - forky
+          - sid
+      ubuntu_release:
+        description: 'Ubuntu release, used when distro is ubuntu'
+        type: choice
+        default: noble
+        options:
+          - noble
+          - resolute
       branch:
         description: 'Armbian kernel branch'
         type: choice
@@ -58,7 +73,9 @@ env:
   TZ: Asia/Shanghai
   DEBIAN_FRONTEND: noninteractive
   ARMBIAN_BRANCH: ${{ inputs.branch || 'current' }}
-  RELEASE: ${{ inputs.release || 'trixie' }}
+  DISTRO: ${{ inputs.distro || 'debian' }}
+  DEBIAN_RELEASE: ${{ inputs.debian_release || 'trixie' }}
+  UBUNTU_RELEASE: ${{ inputs.ubuntu_release || 'noble' }}
   IMAGE: ${{ inputs.image || 'minimal-cli' }}
   ARMBIAN_REF: ${{ inputs.armbian_ref || 'main' }}
   COMPRESS: ${{ inputs.compress || 'sha,xz' }}
@@ -144,13 +161,23 @@ jobs:
               ;;
           esac
 
+      - name: Resolve userspace release
+        run: |
+          set -euo pipefail
+          case "$DISTRO" in
+            debian) echo "RELEASE=$DEBIAN_RELEASE" >> "$GITHUB_ENV" ;;
+            ubuntu) echo "RELEASE=$UBUNTU_RELEASE" >> "$GITHUB_ENV" ;;
+            *) echo "Unknown distro: $DISTRO" >&2; exit 1 ;;
+          esac
+          grep '^RELEASE=' "$GITHUB_ENV"
+
       - name: Compile
         run: |
           set -euo pipefail
           cd "$BUILD_DIR"
           ./compile.sh build BOARD=networktermination BRANCH="$ARMBIAN_BRANCH" RELEASE="$RELEASE" \
             BUILD_MINIMAL="$BUILD_MINIMAL" BUILD_DESKTOP="$BUILD_DESKTOP" KERNEL_CONFIGURE=no \
-            COMPRESS_OUTPUTIMAGE="$COMPRESS" PREFER_DOCKER=no
+            EXPERT=yes COMPRESS_OUTPUTIMAGE="$COMPRESS" PREFER_DOCKER=no
 
       - name: Collect artifacts
         if: success()
