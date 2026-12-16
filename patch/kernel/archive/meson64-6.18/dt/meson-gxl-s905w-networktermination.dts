@@ -29,14 +29,18 @@
 		};
 	};
 
-	/* Factory "sysled": GPIODV_24, active low. */
+	/* Factory "sysled": GPIODV_24, a single bicolour LED. High is blue,
+	 * low is red. The pad has an external pull-down, so the LED is never
+	 * fully unlit; the timer trigger alternates the two colours.
+	 */
 	leds {
 		compatible = "gpio-leds";
 
 		led-status {
 			label = "status";
 			gpios = <&gpio GPIODV_24 GPIO_ACTIVE_LOW>;
-			linux,default-trigger = "heartbeat";
+			linux,default-trigger = "timer";
+			led-pattern = <1000 1000>;
 		};
 	};
 };

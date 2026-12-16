@@ -19,6 +19,12 @@ SRC_CMDLINE='rootflags=data=writeback console=ttyAML0,115200n8 console=tty0'
 enable_extension "networktermination-boot"
 enable_extension "networktermination-burn"
 
+# The status LED blinks through the timer trigger, which has no MODULE_ALIAS
+# and therefore cannot be autoloaded on demand.
+function custom_kernel_config__networktermination_led_trigger_timer() {
+	opts_y+=("LEDS_TRIGGER_TIMER")
+}
+
 function post_family_tweaks_bsp__config_networktermination_xorg() {
 	: "${destination:?destination is not set}"
 
