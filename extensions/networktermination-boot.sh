@@ -25,8 +25,9 @@ function networktermination_bootscript() {
 }
 
 # The burning tool overwrites the environment after every burn, so the
-# installer writes this copy instead. Both scripts set their own addresses and
-# command line, the environment only picks the device.
+# installer writes this copy instead. The scripts set their own addresses and
+# command line; the environment picks the device and supplies the variables the
+# vendor boot path reads.
 function networktermination_boot_make_env() {
 	local -r out="$1"
 
@@ -40,7 +41,13 @@ function networktermination_boot_make_env() {
 	    "bootcmd": "run nt_boot",
 	    "nt_boot": "run nt_usb; if fatload mmc 1:a 1020000 emmc_autoscript; then autoscr 1020000; fi",
 	    "nt_usb": "if usb start; then for usbdev in 0 1 2 3; do "
+	              "if fatload usb ${usbdev} 1020000 s905_autoscript; then autoscr 1020000; fi; "
 	              "if fatload usb ${usbdev}:1 1020000 s905_autoscript; then autoscr 1020000; fi; done; fi",
+	    # The vendor boot path reads these before it starts the kernel.
+	    "active_slot": "normal",
+	    "avb2": "0",
+	    "upgrade_step": "2",
+	    "lock": "10001000",
 	}
 	body = b"".join(("%s=%s\0" % item).encode() for item in env.items())
 	body = body.ljust(0x10000 - 4, b"\0")
