@@ -1,6 +1,6 @@
 name: Build NetworkTermination Armbian
 
-run-name: NetworkTermination ${{ inputs.image || 'minimal-cli' }} ${{ inputs.release || 'debian-trixie' }} (${{ inputs.branch || 'current' }})
+run-name: NetworkTermination ${{ github.event_name == 'schedule' && 'all combinations' || format('{0} {1} ({2})', inputs.image || 'minimal-cli', inputs.release || 'debian-trixie', inputs.branch || 'current') }}
 
 on:
   workflow_dispatch:
@@ -49,7 +49,7 @@ on:
       - 'userpatches/**'
       - '.github/workflows/**'
   schedule:
-    - cron: '30 18 * * 6'
+    - cron: '30 18 1,15 * *'
 
 permissions:
   contents: write
@@ -61,19 +61,82 @@ concurrency:
 env:
   TZ: Asia/Shanghai
   DEBIAN_FRONTEND: noninteractive
-  ARMBIAN_BRANCH: ${{ inputs.branch || 'current' }}
-  RELEASE_SPEC: ${{ inputs.release || 'debian-trixie' }}
-  IMAGE: ${{ inputs.image || 'minimal-cli' }}
   ARMBIAN_REF: ${{ inputs.armbian_ref || 'main' }}
   COMPRESS: ${{ inputs.compress || 'sha,xz' }}
+  # Scheduled runs squeeze every byte out of the images to stay under the
+  # 2 GiB per-asset limit of a GitHub release.
+  IMAGE_XZ_COMPRESSION_RATIO: ${{ github.event_name == 'schedule' && '9e' || '' }}
   WORKDIR: /mnt/workdir
   BUILD_DIR: /mnt/workdir/build
   FIP_COMMIT: c592f26d9927719ec68096538dc19b1cf4d031c2
 
 jobs:
+  # A scheduled run builds the whole cross product and publishes it as one
+  # release; manual and push runs build the single requested combination.
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      tag: ${{ steps.plan.outputs.tag }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - name: Plan matrix
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_SPEC: ${{ inputs.release || 'debian-trixie' }}
+          IMAGE: ${{ inputs.image || 'minimal-cli' }}
+          BRANCH: ${{ inputs.branch || 'current' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import datetime
+          import json
+          import os
+
+          if os.environ["EVENT"] == "schedule":
+              releases = [
+                  "debian-trixie",
+                  "debian-forky",
+                  "debian-sid",
+                  "debian-bookworm",
+                  "ubuntu-resolute",
+                  "ubuntu-noble",
+              ]
+              images = ["minimal-cli", "cli", "cinnamon"]
+              branches = ["current", "edge"]
+              combos = [
+                  {"release": r, "image": i, "branch": b}
+                  for r in releases
+                  for b in branches
+                  for i in images
+              ]
+              tag = "networktermination-" + datetime.datetime.now(datetime.UTC).strftime("%Y%m%d")
+          else:
+              combos = [{
+                  "release": os.environ["RELEASE_SPEC"],
+                  "image": os.environ["IMAGE"],
+                  "branch": os.environ["BRANCH"],
+              }]
+              tag = ""
+
+          print(f"matrix={json.dumps(combos)}")
+          print(f"tag={tag}")
+          print(f"count={len(combos)}")
+          PY
+
   build:
+    needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      ARMBIAN_BRANCH: ${{ matrix.branch }}
+      RELEASE_SPEC: ${{ matrix.release }}
+      IMAGE: ${{ matrix.image }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -171,45 +234,95 @@ jobs:
         run: |
           set -euo pipefail
           ls -lh "$BUILD_DIR/output/images"
-          echo "RELEASE_TAG=networktermination-${RELEASE}-${ARMBIAN_BRANCH}-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
       - name: Upload artifacts
         if: success() && github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
-          name: networktermination-${{ env.RELEASE }}-${{ env.IMAGE }}-${{ github.run_number }}
+          name: networktermination-${{ matrix.release }}-${{ matrix.branch }}-${{ matrix.image }}
           path: /mnt/workdir/build/output/images/*
           retention-days: 30
           compression-level: 0
-
-      - name: Publish release
-        if: success() && github.event_name == 'schedule'
-        uses: ncipollo/release-action@v1
-        with:
-          tag: ${{ env.RELEASE_TAG }}
-          name: ${{ env.RELEASE_TAG }}
-          artifacts: /mnt/workdir/build/output/images/*
-          allowUpdates: true
-          removeArtifacts: false
-          replacesArtifacts: true
-          token: ${{ secrets.GITHUB_TOKEN }}
-          body: |
-            NetworkTermination, Amlogic S905W on the p212 1G layout.
-
-            - armbian/build: ${{ env.ARMBIAN_SHA }}
-            - Branch: ${{ env.ARMBIAN_BRANCH }}
-            - Release: ${{ env.RELEASE }}
-            - Flavour: ${{ env.IMAGE }}
-
-            `.img` boots from USB or SD. `.burn.img` is for the Amlogic USB Burning Tool.
 
       - name: Upload logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-${{ github.run_number }}
+          name: logs-${{ github.run_number }}-${{ matrix.release }}-${{ matrix.branch }}-${{ matrix.image }}
           path: |
             /mnt/workdir/build/output/logs/**
             /mnt/workdir/build/output/info/**
           if-no-files-found: ignore
           retention-days: 7
+
+  publish:
+    needs: [prepare, build]
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      # Upload one combination at a time: a full release is tens of gigabytes,
+      # more than the runner could hold if every artifact were unpacked at once.
+      - name: Upload artifacts to the release
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          limit=$((1900 * 1024 * 1024))
+          : > /mnt/skipped.md
+          mapfile -t names < <(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
+            --paginate --jq '.artifacts[].name' | grep -E '^networktermination-' | sort || true)
+          if (( ${#names[@]} == 0 )); then
+            echo "No build artifacts to publish" >&2
+            exit 1
+          fi
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "构建进行中"
+          for name in "${names[@]}"; do
+            echo "::group::${name}"
+            rm -rf /mnt/one
+            mkdir -p /mnt/one
+            gh run download "$GITHUB_RUN_ID" --name "$name" --dir /mnt/one
+            shopt -s nullglob
+            for f in /mnt/one/*; do
+              size=$(stat -c %s "$f")
+              if (( size > limit )); then
+                printf -- '- `%s`（%d MiB）\n' "$(basename "$f")" "$((size / 1024 / 1024))" >> /mnt/skipped.md
+                rm -f "$f"
+              fi
+            done
+            if compgen -G '/mnt/one/*' > /dev/null; then
+              gh release upload "$TAG" /mnt/one/* --clobber
+            fi
+            rm -rf /mnt/one
+            echo "::endgroup::"
+          done
+          df -h /mnt
+
+      - name: Write release notes
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          EXPECTED: ${{ needs.prepare.outputs.count }}
+        run: |
+          set -euo pipefail
+          assets=$(gh release view "$TAG" --json assets --jq '.assets | length')
+          {
+            echo "NetworkTermination, Amlogic S905W on the p212 1G layout."
+            echo
+            echo "- 组合: ${EXPECTED}（6 个 release × 3 个 image × 2 个 branch）"
+            echo "- 附件: ${assets}"
+            echo "- 构建时间: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo
+            echo '文件名形如 `..._Networktermination_<release>_<branch>_<kernel>[_<flavour>].img.xz`，`.img.xz` 用于 U 盘/SD 启动，`.burn.img.xz` 用于 Amlogic USB Burning Tool 线刷。'
+            if [[ -s /mnt/skipped.md ]]; then
+              echo
+              echo "### 未上传的附件"
+              echo
+              echo "以下文件压缩后仍超过 GitHub Release 的 1900 MiB 单文件上限，可从该次运行的 artifact 下载："
+              echo
+              cat /mnt/skipped.md
+            fi
+          } > /mnt/release-notes.md
+          gh release edit "$TAG" --notes-file /mnt/release-notes.md
+          cat /mnt/release-notes.md >> "$GITHUB_STEP_SUMMARY"
