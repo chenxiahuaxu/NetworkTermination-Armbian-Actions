@@ -14,6 +14,7 @@ readonly BOOT_FILES=(Image dtb.img aml_autoscript emmc_autoscript env.bin)
 readonly EXCLUDE_FILE=/usr/lib/armbian-install/exclude.txt
 
 MP=""
+total_bytes=0
 
 die() {
 	echo "armbian-install-emmc: $*" >&2
@@ -35,6 +36,21 @@ cleanup() {
 	rmdir "${MP}" 2>/dev/null || true
 }
 
+step() {
+	printf '==> %s\n' "$*"
+}
+
+# udisks2 mounts a new filesystem, so a stale or fresh mount breaks mkfs.
+unmount_dev() {
+	local target
+
+	while read -r target; do
+		[[ -n "${target}" ]] || continue
+		umount "${target}" 2>/dev/null || umount -l "${target}" 2>/dev/null ||
+			die "cannot unmount ${target}"
+	done < <(findmnt -rn -S "$1" -o TARGET)
+}
+
 # meson-gx.dtsi maps mmc1 to the eMMC host, so the block device name is fixed.
 # emmc_autoscript boots root=/dev/mmcblk1p12 for the same reason.
 emmc_disk() {
@@ -44,15 +60,63 @@ emmc_disk() {
 	printf '%s' "${disk}"
 }
 
-copy_system() {
-	local src="$1" dst="$2" rc
+human_size() {
+	awk -v b="$1" 'BEGIN {
+		split("B KiB MiB GiB TiB", u, " ")
+		i = 1
+		while (b >= 1024 && i < 5) { b /= 1024; i++ }
+		printf (i == 1) ? "%.0f %s" : "%.1f %s", b, u[i]
+	}'
+}
 
+measure_total() {
+	step "Measuring $1"
+	total_bytes="$(LC_ALL=C rsync -axn --stats --exclude-from="${EXCLUDE_FILE}" "$1" "$2" 2>/dev/null |
+		awk -F': ' '/^Total transferred file size:/ {print $2}' | tr -cd '0-9')" || true
+	[[ -n "${total_bytes}" ]] || total_bytes=0
+	step "Total to copy: $(human_size "${total_bytes}") (${total_bytes} bytes)"
+}
+
+# rsync reports the size of each transferred file with %b, so the running sum
+# needs no clock and no extra walk of the tree.
+progress_filter() {
+	awk -v t="$1" '
+	function human(b,   u, i) {
+		split("B KiB MiB GiB TiB", u, " ")
+		i = 1
+		while (b >= 1024 && i < 5) { b /= 1024; i++ }
+		return (i == 1) ? sprintf("%.0f %s", b, u[i]) : sprintf("%.1f %s", b, u[i])
+	}
+	BEGIN { last = 0 }
+	{
+		sum += $1 + 0
+		p = (t > 0) ? int(sum * 100 / t) : 0
+		if (p > 100)
+			p = 100
+		if (p == last)
+			next
+		# Trailing spaces clear what the previous, possibly wider, line left.
+		printf "\r%-44s", sprintf("==> %s / %s %d%%", human(sum), human(t), p)
+		fflush()
+		last = p
+	}'
+}
+
+copy_system() {
+	local src="$1" dst="$2" name="$3" rc
+
+	measure_total "${src}" "${dst}"
+	step "Copying ${src} to ${name} (pass 1 of 2)"
+	rc=0
+	rsync -ax --delete --out-format='%b' --exclude-from="${EXCLUDE_FILE}" "${src}" "${dst}" |
+		progress_filter "${total_bytes}" || rc=$?
+	printf '\n'
 	# rsync exits 24 when a source file vanishes during the copy.
-	rc=0
-	rsync -ax --delete --exclude-from="${EXCLUDE_FILE}" "${src}" "${dst}" || rc=$?
 	[[ ${rc} == 0 || ${rc} == 24 ]] || die "rsync failed with exit ${rc}"
-	rc=0
+
 	# Second pass picks up whatever changed while the first one ran.
+	step "Copying ${src} to ${name} (pass 2 of 2)"
+	rc=0
 	rsync -ax --delete --exclude-from="${EXCLUDE_FILE}" "${src}" "${dst}" || rc=$?
 	[[ ${rc} == 0 || ${rc} == 24 ]] || die "rsync failed with exit ${rc}"
 }
@@ -80,7 +144,7 @@ main() {
 
 	[[ ${EUID} -eq 0 ]] || die "must run as root"
 	[[ -f "${EXCLUDE_FILE}" ]] || die "${EXCLUDE_FILE} is missing"
-	for file in mkfs.vfat mkfs.ext4 rsync blkid lsblk findmnt; do
+	for file in wipefs mkfs.vfat mkfs.ext4 rsync blkid lsblk findmnt; do
 		command -v "${file}" >/dev/null || die "${file} is missing"
 	done
 
@@ -89,9 +153,9 @@ main() {
 	root="${disk}p${ROOT_PART}"
 	[[ "$(lsblk -ndo pkname "$(findmnt -no SOURCE /)")" != "${disk#/dev/}" ]] ||
 		die "refusing to install over the running disk"
-	if lsblk -nlo MOUNTPOINT "${disk}" | grep -q .; then
-		die "${disk} has a mounted partition"
-	fi
+	systemctl stop udisks2.service 2>/dev/null || true
+	unmount_dev "${boot}"
+	unmount_dev "${root}"
 
 	lsblk -o NAME,SIZE,LABEL "${disk}"
 	echo
@@ -104,15 +168,23 @@ main() {
 	fi
 
 	# Match the burn image: FAT16 with 8 sectors per cluster, legacy ext4.
+	step "Formatting ${boot} as FAT16"
+	wipefs -a "${boot}" >/dev/null || true
 	mkfs.vfat -F 16 -s 8 -n BOOT "${boot}"
-	mkfs.ext4 -q -O ^64bit,^metadata_csum -L armbian "${root}"
+	step "Formatting ${root} as ext4"
+	wipefs -a "${root}" >/dev/null || true
+	mkfs.ext4 -F -q -O ^64bit,^metadata_csum -L armbian "${root}"
+	unmount_dev "${boot}"
+	unmount_dev "${root}"
 
 	MP="$(mktemp -d)"
 	trap cleanup EXIT
 	mount "${root}" "${MP}"
-	copy_system / "${MP}/"
+	copy_system / "${MP}/" "${root}"
 
+	step "Copying boot files to ${boot}"
 	mkdir -p "${MP}/boot"
+	unmount_dev "${boot}"
 	mount "${boot}" "${MP}/boot"
 	for file in "${BOOT_FILES[@]}"; do
 		[[ -f "/boot/${file}" ]] || die "/boot/${file} is missing"
@@ -121,6 +193,7 @@ main() {
 
 	write_fstab "${MP}" "${root}" "${boot}"
 
+	step "Syncing"
 	sync
 	umount "${MP}/boot"
 	umount "${MP}"
@@ -129,6 +202,7 @@ main() {
 
 	# The environment partition is not mounted; write the variables that start
 	# this layout.
+	step "Writing the environment to ${disk}p${ENV_PART}"
 	dd if="/boot/env.bin" of="${disk}p${ENV_PART}" bs=64k count=1 conv=fsync
 	sync
 
