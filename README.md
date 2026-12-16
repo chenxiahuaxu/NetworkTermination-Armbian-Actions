@@ -22,7 +22,7 @@
 | `*.burn.img` | Amlogic USB Burning Tool 线刷包，写回原厂 U-Boot 与分区布局 |
 | `*.burn.img.sha` | 线刷包 SHA256 校验 |
 
-手动与定时构建上传 artifact，并按 tag `networktermination-<release>-<branch>-<日期>-<run>` 发布到 Releases；推送构建只验证能否编译。构建失败时上传 `output/logs` 与 `output/info`。
+手动与定时构建上传 artifact；只有定时构建按 tag `networktermination-<release>-<branch>-<日期>-<run>` 发布到 Releases；推送构建只验证能否编译。构建失败时上传 `output/logs` 与 `output/info`。
 
 ## 快速开始
 
@@ -55,9 +55,9 @@
 
 构建由三种方式触发：
 
-- 手动：Actions 页面 **Run workflow**，上传 artifact 并发布 Release
+- 手动：Actions 页面 **Run workflow**，上传 artifact，不发 Release
 - 推送：`main` 分支改动 `config/`、`extensions/`、`patch/`、`userpatches/` 或工作流文件，只做编译验证，不传 artifact、不发 Release
-- 定时：每周六 18:30 UTC，与手动一致
+- 定时：每周六 18:30 UTC，上传 artifact 并发布 Release
 
 ## 刷机
 
