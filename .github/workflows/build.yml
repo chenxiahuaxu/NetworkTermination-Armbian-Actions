@@ -174,7 +174,7 @@ jobs:
           echo "RELEASE_TAG=networktermination-${RELEASE}-${ARMBIAN_BRANCH}-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
       - name: Upload artifacts
-        if: success()
+        if: success() && github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: networktermination-${{ env.RELEASE }}-${{ env.IMAGE }}-${{ github.run_number }}
@@ -183,7 +183,7 @@ jobs:
           compression-level: 0
 
       - name: Publish release
-        if: success()
+        if: success() && github.event_name != 'push'
         uses: ncipollo/release-action@v1
         with:
           tag: ${{ env.RELEASE_TAG }}
