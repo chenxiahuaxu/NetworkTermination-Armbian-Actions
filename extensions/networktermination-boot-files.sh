@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# @description Boots the board with the factory u-boot: wraps the boot scripts as uImage, writes the 64 KiB u-boot environment that starts them, ships the dtb copies the burn image and the board installer read, and points the armbian-config entry at `armbian-install-emmc`.
+# @description Provides the boot scripts, the environment that starts them, the dtb and kernel copies the burn image and the installer read, and the armbian-config entry for `armbian-install-emmc`.
 # SPDX-License-Identifier: GPL-2.0-only
 
 # Board-only options: the eMMC MAC driver and the DTB partition table.
@@ -38,6 +38,9 @@ function networktermination_boot_make_env() {
 
 	env = {
 	    "bootdelay": "1",
+	    # The factory environment tries the burning handshake on a cold boot.
+	    "preboot": "run nt_burn",
+	    "nt_burn": "get_rebootmode; if itest.s ${reboot_mode} == cold_boot; then update 700 750; fi",
 	    "bootcmd": "run nt_boot",
 	    "nt_boot": "run nt_usb; if fatload mmc 1:a 1020000 emmc_autoscript; then autoscr 1020000; fi",
 	    "nt_usb": "if usb start; then for usbdev in 0 1 2 3; do "
@@ -69,17 +72,16 @@ function post_family_tweaks_bsp__networktermination() {
 	done
 	networktermination_boot_make_env "${destination}/boot/env.bin"
 
-	function networktermination-bsp-cli-preinst() {
-		for file in aml_autoscript emmc_autoscript s905_autoscript env.bin; do
-			[[ -f "/boot/${file}" ]] && rm "/boot/${file}"
-		done
-	}
-	preinst_functions+=('networktermination-bsp-cli-preinst')
-	if false; then networktermination-bsp-cli-preinst; fi
+	preinst_functions+=(networktermination-bsp-cli-preinst)
 
 	rm -f "${destination}/usr/bin/armbian-install"
 	[[ ! -e "${destination}/usr/bin/armbian-install" ]] ||
 		exit_with_error "The stock armbian-install is still in the package"
+}
+
+# Copied inline into the bsp-cli preinst, so no return or local.
+function networktermination-bsp-cli-preinst() {
+	rm -f /boot/aml_autoscript /boot/emmc_autoscript /boot/s905_autoscript /boot/env.bin
 }
 
 # armbian-config runs module_partitioner, which writes an MBR.
