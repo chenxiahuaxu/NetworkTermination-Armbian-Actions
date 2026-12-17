@@ -77,7 +77,7 @@
 
 - 内核：meson64 `current`（6.18）或 `edge`（7.3），板级 DTS 为 `meson-gxl-s905w-networktermination`，基于 p212 1G 参考设计。
 - 网络：没有烧录原厂 MAC 的盒子，MAC 由 eMMC CID 派生，唯一且重刷不变。
-- 启动：U-Boot 由 BayLibre 的 Amlogic 厂商分支（`n-amlogic-openlinux-20170606`）编译，BL2/BL30/BL31 沿用原厂容器；线刷包写入这个 U-Boot 容器、环境和分区布局，U 盘镜像不碰 bootloader。
+- 启动：U-Boot 由 BayLibre 的 Amlogic 厂商分支（`buildroot-openlinux-4.9-g12a-201904`）编译，BL2/BL30/BL31 沿用原厂容器；线刷包写入这个 U-Boot 容器、环境和分区布局，U 盘镜像不碰 bootloader。
 - 安装：自带 `armbian-install-emmc`，`armbian-config` 的安装菜单已指向它。
 - 线刷包与 U 盘镜像同源，只差布局和引导方式。
 

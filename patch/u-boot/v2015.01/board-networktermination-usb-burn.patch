@@ -1,20 +1,18 @@
 diff --git a/board/amlogic/configs/gxl_p212_v1.h b/board/amlogic/configs/gxl_p212_v1.h
 --- a/board/amlogic/configs/gxl_p212_v1.h
 +++ b/board/amlogic/configs/gxl_p212_v1.h
-@@ -140,7 +140,7 @@
-             "else if test ${reboot_mode} = update; then "\
-                     "run update;"\
+@@ -166,6 +166,7 @@
              "else if test ${reboot_mode} = cold_boot; then "\
--                /*"run try_auto_burn; "*/\
-+                "run try_auto_burn; "\
+                     "setenv reboot_mode_android ""normal"";"\
+                     "run storeargs;"\
++                    "run try_auto_burn; "\
              "else if test ${reboot_mode} = fastboot; then "\
-                 "fastboot;"\
-             "fi;fi;fi;fi;"\
-
+                 "setenv reboot_mode_android ""normal"";"\
+                 "run storeargs;"\
 diff --git a/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c b/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c
 --- a/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c
 +++ b/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c
-@@ -1364,7 +1364,8 @@ int optimus_erase_bootloader(const char* extBootDev)
+@@ -1394,7 +1394,8 @@ int optimus_erase_bootloader(const char* extBootDev)
      if (!strcmp("usb", extBootDev))
      {
  #if ROM_BOOT_SKIP_BOOT_ENABLED_4_USB
