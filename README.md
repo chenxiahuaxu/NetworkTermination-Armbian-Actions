@@ -2,7 +2,14 @@
 
 > *「把 NetworkTermination 盒子要的 Armbian 镜像和线刷包交给云端编译，本地只需要一个浏览器。」*
 
-[![Build NetworkTermination Armbian](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/actions/workflows/build.yml/badge.svg)](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/actions/workflows/build.yml)
+[![Build](https://img.shields.io/github/actions/workflow/status/chenxiahuaxu/NetworkTermination-Armbian-Actions/build.yml?label=build)](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/chenxiahuaxu/NetworkTermination-Armbian-Actions?label=release)](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/releases)
+[![Downloads](https://img.shields.io/github/downloads/chenxiahuaxu/NetworkTermination-Armbian-Actions/total?label=downloads)](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/releases)
+[![Last commit](https://img.shields.io/github/last-commit/chenxiahuaxu/NetworkTermination-Armbian-Actions?label=last%20commit)](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/commits/main)<br>
+[![Stars](https://img.shields.io/github/stars/chenxiahuaxu/NetworkTermination-Armbian-Actions?label=stars)](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/stargazers)
+[![Forks](https://img.shields.io/github/forks/chenxiahuaxu/NetworkTermination-Armbian-Actions?label=forks)](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/forks)
+[![Issues](https://img.shields.io/github/issues/chenxiahuaxu/NetworkTermination-Armbian-Actions?label=issues)](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/issues)
+[![Contributors](https://img.shields.io/github/contributors/chenxiahuaxu/NetworkTermination-Armbian-Actions?label=contributors)](https://github.com/chenxiahuaxu/NetworkTermination-Armbian-Actions/graphs/contributors)
 
 **为 NetworkTermination（Amlogic S905W，p212 1G 版型）构建 Armbian 镜像与 Amlogic USB 线刷包。**
 
