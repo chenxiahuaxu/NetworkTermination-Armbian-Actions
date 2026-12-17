@@ -7,6 +7,7 @@
 
 set -euo pipefail
 
+# The board dtb fixes these: 11 is FAT boot, 12 is ext4 root, 4 is the environment.
 readonly BOOT_PART=11
 readonly ROOT_PART=12
 readonly ENV_PART=4
@@ -16,11 +17,13 @@ readonly EXCLUDE_FILE=/usr/lib/armbian-install/exclude.txt
 MP=""
 total_bytes=0
 
+# Print the message on stderr and exit 1.
 die() {
 	echo "armbian-install-emmc: $*" >&2
 	exit 1
 }
 
+# Print the accepted arguments.
 usage() {
 	cat <<-EOF
 		Usage: armbian-install-emmc [-y]
@@ -29,6 +32,7 @@ usage() {
 	EOF
 }
 
+# Unmount and remove the install mount points after a failure.
 cleanup() {
 	[[ -n "${MP}" ]] || return 0
 	umount "${MP}/boot" 2>/dev/null || true
@@ -36,6 +40,7 @@ cleanup() {
 	rmdir "${MP}" 2>/dev/null || true
 }
 
+# Print one progress line.
 step() {
 	printf '==> %s\n' "$*"
 }
@@ -60,6 +65,7 @@ emmc_disk() {
 	printf '%s' "${disk}"
 }
 
+# Print a byte count in B, KiB, MiB, GiB or TiB.
 human_size() {
 	awk -v b="$1" 'BEGIN {
 		split("B KiB MiB GiB TiB", u, " ")
@@ -69,6 +75,7 @@ human_size() {
 	}'
 }
 
+# Sum the bytes rsync will copy. Pass 1 reports progress against it.
 measure_total() {
 	step "Measuring $1"
 	total_bytes="$(LC_ALL=C rsync -axn --stats --exclude-from="${EXCLUDE_FILE}" "$1" "$2" 2>/dev/null |
@@ -102,6 +109,7 @@ progress_filter() {
 	}'
 }
 
+# Copy the running system twice. Pass 2 catches files that changed.
 copy_system() {
 	local src="$1" dst="$2" name="$3" rc
 
@@ -121,17 +129,26 @@ copy_system() {
 	[[ ${rc} == 0 || ${rc} == 24 ]] || die "rsync failed with exit ${rc}"
 }
 
+# Write fstab for the new root and boot filesystems.
 write_fstab() {
-	local mp="$1" root_dev="$2" boot_dev="$3"
+	local mp="$1" root_dev="$2" boot_dev="$3" root_uuid boot_uuid
+
+	# A failed blkid prints nothing. An empty UUID in fstab installs fine and
+	# then drops the board to the emergency shell, so stop here instead.
+	root_uuid=$(blkid -s UUID -o value "${root_dev}")
+	boot_uuid=$(blkid -s UUID -o value "${boot_dev}")
+	[[ -n "${root_uuid}" && -n "${boot_uuid}" ]] ||
+		die "cannot read the UUID of ${root_dev} or ${boot_dev}"
 
 	cat > "${mp}/etc/fstab" <<-EOF
 		# <file system> <mount point> <type> <options> <dump> <pass>
-		UUID=$(blkid -s UUID -o value "${root_dev}") / ext4 defaults,errors=remount-ro 0 1
-		UUID=$(blkid -s UUID -o value "${boot_dev}") /boot vfat defaults 0 2
+		UUID=${root_uuid} / ext4 defaults,errors=remount-ro 0 1
+		UUID=${boot_uuid} /boot vfat defaults 0 2
 		tmpfs /tmp tmpfs defaults,nosuid,nodev 0 0
 	EOF
 }
 
+# Format both partitions, copy the system, then write the environment.
 main() {
 	local answer="" disk boot root file
 
@@ -151,11 +168,23 @@ main() {
 	disk="$(emmc_disk)" || die "factory eMMC partitions not found"
 	boot="${disk}p${BOOT_PART}"
 	root="${disk}p${ROOT_PART}"
+	# Never erase the disk we are running from.
 	[[ "$(lsblk -ndo pkname "$(findmnt -no SOURCE /)")" != "${disk#/dev/}" ]] ||
 		die "refusing to install over the running disk"
 	systemctl stop udisks2.service 2>/dev/null || true
 	unmount_dev "${boot}"
 	unmount_dev "${root}"
+
+	# Refuse before erasing anything when the boot files do not fit.
+	local need=0 have
+	for file in "${BOOT_FILES[@]}"; do
+		[[ -f "/boot/${file}" ]] || die "/boot/${file} is missing"
+		need=$((need + $(stat -c %s "/boot/${file}")))
+	done
+	have=$(lsblk -bndo SIZE "${boot}")
+	[[ -n "${have}" ]] || die "cannot read the size of ${boot}"
+	[[ ${need} -le ${have} ]] ||
+		die "the boot files (${need} bytes) do not fit ${boot} (${have} bytes)"
 
 	lsblk -o NAME,SIZE,LABEL "${disk}"
 	echo
@@ -187,7 +216,6 @@ main() {
 	unmount_dev "${boot}"
 	mount "${boot}" "${MP}/boot"
 	for file in "${BOOT_FILES[@]}"; do
-		[[ -f "/boot/${file}" ]] || die "/boot/${file} is missing"
 		cp "/boot/${file}" "${MP}/boot/${file}"
 	done
 
