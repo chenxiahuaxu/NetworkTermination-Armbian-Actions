@@ -1,0 +1,26 @@
+diff --git a/board/amlogic/configs/gxl_p212_v1.h b/board/amlogic/configs/gxl_p212_v1.h
+--- a/board/amlogic/configs/gxl_p212_v1.h
++++ b/board/amlogic/configs/gxl_p212_v1.h
+@@ -140,7 +140,7 @@
+             "else if test ${reboot_mode} = update; then "\
+                     "run update;"\
+             "else if test ${reboot_mode} = cold_boot; then "\
+-                /*"run try_auto_burn; "*/\
++                "run try_auto_burn; "\
+             "else if test ${reboot_mode} = fastboot; then "\
+                 "fastboot;"\
+             "fi;fi;fi;fi;"\
+
+diff --git a/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c b/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c
+--- a/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c
++++ b/drivers/usb/gadget/v2_burning/v2_common/optimus_download.c
+@@ -1364,7 +1364,8 @@ int optimus_erase_bootloader(const char* extBootDev)
+     if (!strcmp("usb", extBootDev))
+     {
+ #if ROM_BOOT_SKIP_BOOT_ENABLED_4_USB
+-    return optimus_enable_romboot_skip_boot("usb");
++    /* BL31 ignores the flag, fall through and erase the bootloader */
++    optimus_enable_romboot_skip_boot("usb");
+ #endif// #if ROM_BOOT_SKIP_BOOT_ENABLED_4_USB
+     }
+ 

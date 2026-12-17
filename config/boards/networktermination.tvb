@@ -8,7 +8,11 @@ KERNEL_TARGET="current,edge"
 KERNEL_TEST_TARGET="current"
 FULL_DESKTOP="yes"
 ASOUND_STATE="asound.state.mesongx"
-BOOTCONFIG="none"
+BOOTSOURCE="https://github.com/BayLibre/u-boot"
+BOOTBRANCH_BOARD="branch:n-amlogic-openlinux-20170606"
+BOOTPATCHDIR="v2015.01"
+BOOTCONFIG="gxl_p212_v1_defconfig"
+UBOOT_TARGET_MAP="u-boot.bin;;build/u-boot.bin:u-boot.bin"
 BOOTSIZE="512"
 BOOTFS_TYPE="fat"
 BOOT_FDT_FILE="amlogic/meson-gxl-s905w-networktermination.dtb"
@@ -18,6 +22,7 @@ SRC_CMDLINE='rootflags=data=writeback console=ttyAML0,115200n8 console=tty0'
 
 enable_extension "networktermination-boot-files"
 enable_extension "networktermination-burn"
+enable_extension "networktermination-bootloader"
 
 # The status LED blinks through the timer trigger, which has no MODULE_ALIAS
 # and therefore cannot be autoloaded on demand.

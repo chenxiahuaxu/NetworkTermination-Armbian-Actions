@@ -19,7 +19,7 @@
 | `*.img` / `*.img.xz` | U 盘/SD 启动镜像；`compress` 含 `xz` 时生成压缩包 |
 | `*.img.sha` / `*.img.xz.sha` | 镜像 SHA256 校验 |
 | `*.img.txt` | 镜像元数据 |
-| `*.burn.img` | Amlogic USB Burning Tool 线刷包，写回原厂 U-Boot 与分区布局 |
+| `*.burn.img` | Amlogic USB Burning Tool 线刷包，写入编译出的 U-Boot 容器、环境与分区布局 |
 | `*.burn.img.sha` | 线刷包 SHA256 校验 |
 
 手动构建编译所选的一个组合并上传 artifact；定时构建把 6 个 release × 3 个 image × 2 个 branch 共 36 个组合全部编译，上传 artifact 并合并发布成一个 Release（tag `networktermination-<日期>`）；推送构建只验证能否编译。压缩后仍超过 1900 MiB 的文件不进 Release，改从该次运行的 artifact 取。构建失败时上传 `output/logs` 与 `output/info`。
@@ -77,7 +77,7 @@
 
 - 内核：meson64 `current`（6.18）或 `edge`（7.3），板级 DTS 为 `meson-gxl-s905w-networktermination`，基于 p212 1G 参考设计。
 - 网络：没有烧录原厂 MAC 的盒子，MAC 由 eMMC CID 派生，唯一且重刷不变。
-- 启动：保留原厂 U-Boot。线刷包写入原厂 bootloader 和分区布局，不替换成主线 U-Boot。
+- 启动：U-Boot 由 BayLibre 的 Amlogic 厂商分支（`n-amlogic-openlinux-20170606`）编译，BL2/BL30/BL31 沿用原厂容器；线刷包写入这个 U-Boot 容器、环境和分区布局，U 盘镜像不碰 bootloader。
 - 安装：自带 `armbian-install-emmc`，`armbian-config` 的安装菜单已指向它。
 - 线刷包与 U 盘镜像同源，只差布局和引导方式。
 

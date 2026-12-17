@@ -1,0 +1,96 @@
+diff --git a/Makefile b/Makefile
+index df7debe..0f5417d 100644
+--- a/Makefile
++++ b/Makefile
+@@ -589,7 +589,7 @@ include $(srctree)/scripts/Makefile.extrawarn
+ KBUILD_CPPFLAGS += $(KCPPFLAGS)
+ KBUILD_AFLAGS += $(KAFLAGS)
+ KBUILD_CFLAGS += $(KCFLAGS)
+-KBUILD_CFLAGS += -Werror
++KBUILD_CFLAGS += -Wno-error
+ 
+ # Use UBOOTINCLUDE when you must reference the include/ directory.
+ # Needed to be compatible with the O= option
+@@ -660,7 +660,7 @@ libs-y += $(if $(BOARDDIR),$(BOARDDIR)/)
+ 
+ libs-y := $(sort $(libs-y))
+ 
+-u-boot-dirs	:= $(patsubst %/,%,$(filter %/, $(libs-y))) tools examples
++u-boot-dirs	:= $(patsubst %/,%,$(filter %/, $(libs-y)))
+ 
+ u-boot-alldirs	:= $(sort $(u-boot-dirs) $(patsubst %/,%,$(filter %/, $(libs-))))
+ 
+@@ -713,7 +713,7 @@ ifneq ($(CONFIG_STATIC_RELA),)
+ DO_STATIC_RELA = \
+ 	start=$$($(NM) $(1) | grep __rel_dyn_start | cut -f 1 -d ' '); \
+ 	end=$$($(NM) $(1) | grep __rel_dyn_end | cut -f 1 -d ' '); \
+-	tools/relocate-rela $(2) $(3) $$start $$end
++	$(srctree)/tools/relocate-rela $(2) $(3) $$start $$end
+ else
+ DO_STATIC_RELA =
+ endif
+@@ -832,7 +832,10 @@ binary_size_check: u-boot.bin FORCE
+ 		fi \
+ 	fi
+ 
+-u-boot.bin: u-boot FORCE
++$(srctree)/tools/relocate-rela: $(srctree)/tools/relocate-rela.c
++	$(Q)$(HOSTCC) -O2 -o $@ $<
++
++u-boot.bin: u-boot $(srctree)/tools/relocate-rela FORCE
+ 	$(call if_changed,objcopy)
+ 	@$(call DO_STATIC_RELA,$<,$@,$(CONFIG_SYS_TEXT_BASE))
+ 	$(BOARD_SIZE_CHECK)
+@@ -1244,9 +1247,7 @@ PHONY += $(u-boot-dirs)
+ $(u-boot-dirs): prepare scripts
+ 	$(Q)$(MAKE) $(build)=$@
+ 
+-tools: prepare
+-# The "tools" are needed early
+-$(filter-out tools, $(u-boot-dirs)): tools
++# The host tools are not needed for u-boot.bin; only relocate-rela below.
+ # The "examples" conditionally depend on U-Boot (say, when USE_PRIVATE_LIBGCC
+ # is "yes"), so compile examples after U-Boot is compiled.
+ examples: $(filter-out examples, $(u-boot-dirs))
+diff --git a/board/amlogic/configs/gxl_p212_v1.h b/board/amlogic/configs/gxl_p212_v1.h
+index 8ab9ea5..aa3f3a4 100644
+--- a/board/amlogic/configs/gxl_p212_v1.h
++++ b/board/amlogic/configs/gxl_p212_v1.h
+@@ -241,6 +241,7 @@
+             "run init_display;"\
+             "run storeargs;"\
+             "run upgrade_key;" \
++            "bcb uboot-command;" \
+             "run switch_bootmode;"
+ #define CONFIG_BOOTCOMMAND "run storeboot"
+ 
+diff --git a/include/linux/compiler-gcc.h b/include/linux/compiler-gcc.h
+index e057bd2..0f93da3 100644
+--- a/include/linux/compiler-gcc.h
++++ b/include/linux/compiler-gcc.h
+@@ -111,7 +111,11 @@
+ #define __gcc_header(x) #x
+ #define _gcc_header(x) __gcc_header(linux/compiler-gcc##x.h)
+ #define gcc_header(x) _gcc_header(x)
++#if __GNUC__ > 4
++#include <linux/compiler-gcc4.h>
++#else
+ #include gcc_header(__GNUC__)
++#endif
+ 
+ #if !defined(__noclone)
+ #define __noclone	/* not needed */
+diff --git a/include/linux/compiler-gcc4.h b/include/linux/compiler-gcc4.h
+index 2507fd2..e777c23 100644
+--- a/include/linux/compiler-gcc4.h
++++ b/include/linux/compiler-gcc4.h
+@@ -51,7 +51,9 @@
+  * this in the preprocessor, but we can live with this because they're
+  * unreleased.  Really, we need to have autoconf for the kernel.
+  */
++#ifndef unreachable
+ #define unreachable() __builtin_unreachable()
++#endif
+ 
+ /* Mark a function definition as prohibited from being cloned. */
+ #define __noclone	__attribute__((__noclone__))
