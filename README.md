@@ -6,7 +6,7 @@
 
 **为 NetworkTermination（Amlogic S905W，p212 1G 版型）构建 Armbian 镜像与 Amlogic USB 线刷包。**
 
-[产物](#产物) · [快速开始](#快速开始) · [输入项](#输入项) · [刷机](#刷机) · [镜像内容](#镜像内容) · [本地编译](#本地编译)
+[产物](#产物) · [快速开始](#快速开始) · [输入项](#输入项) · [刷机](#刷机) · [镜像特性](#镜像特性) · [适配范围](#适配范围)
 
 ---
 
@@ -73,28 +73,17 @@
 用 balenaEtcher 或 `dd` 写入 `*.img` 或 `*.img.xz`，插到盒子上电启动。
 系统起来后可运行 `armbian-install-emmc`，把当前系统写入 eMMC。
 
-## 镜像内容
+## 镜像特性
 
-- 内核：meson64 `current`（6.18）或 `edge`（7.3），板级 DTS 为 `meson-gxl-s905w-networktermination`，基于 p212 1G 参考设计。
+- 内核：meson64 `current`（6.18）或 `edge`（7.3）。
 - 网络：没有烧录原厂 MAC 的盒子，MAC 由 eMMC CID 派生，唯一且重刷不变。
 - 启动：U-Boot 由 BayLibre 的 Amlogic 厂商分支（`buildroot-openlinux-4.9-g12a-201904`）编译，BL2/BL30/BL31 沿用原厂容器；线刷包写入这个 U-Boot 容器、环境和分区布局，U 盘镜像不碰 bootloader。
 - 安装：自带 `armbian-install-emmc`，`armbian-config` 的安装菜单已指向它。
 - 线刷包与 U 盘镜像同源，只差布局和引导方式。
 
-硬件范围：HDMI、以太网、两个 USB2.0、eMMC。原厂设计里的 SDIO WiFi、蓝牙、红外、ADC 按键没有装配。
+## 适配范围
 
-## 本地编译
-
-在仓库根目录执行：
-
-```bash
-git clone --depth=1 https://github.com/armbian/build.git /mnt/workdir/build
-for dir in config extensions patch userpatches; do
-  cp -a "$dir/." "/mnt/workdir/build/$dir/"
-done
-mkdir -p /mnt/workdir/build/cache/sources
-git clone --depth=1 https://github.com/LibreELEC/amlogic-boot-fip.git /mnt/workdir/build/cache/sources/amlogic-boot-fip
-cd /mnt/workdir/build
-PESTER_TERMINAL=no ./compile.sh build BOARD=networktermination BRANCH=current \
-  RELEASE=trixie BUILD_MINIMAL=yes BUILD_DESKTOP=no KERNEL_CONFIGURE=no PREFER_DOCKER=no
-```
+- HDMI
+- 以太网
+- USB
+- 状态灯
