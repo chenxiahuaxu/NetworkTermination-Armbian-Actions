@@ -1,30 +1,20 @@
 #!/usr/bin/env bash
-# @description Builds an Amlogic USB Burning Tool package for the NetworkTermination S905W box. The package restores the factory bootloader and partition layout and puts the built root filesystem on the system partition. Requires the dump of the box bootloader (bootloader.PARTITION).
+# @description Builds an Amlogic USB Burning Tool package for the NetworkTermination S905W box. The package restores the vendor bootloader, the partition layout and the environment, and puts the built root filesystem on the system partition. The bootloader is the u-boot package this build produced. The environment offers the USB burn handshake on every cold boot.
 #
-# The board dump, from this box only, searched in cache/sources/amlogic-fip-blobs/networktermination
-# and then userpatches/networktermination:
-#   bootloader.PARTITION  mmcblk0p1 without its 0x200 byte header, see vendor-burn/prepare.py
+# The container comes from the u-boot deb in DEB_STORAGE:
+#   bootloader.PARTITION  the signed U-Boot container, that deb's u-boot.bin
+#   (UBOOT.USB is derived from it here, so both come from one image)
 # The packer comes from jethome-iot/jethome-tools at bf2bd0a722f47127d8c05f3ecd303671b1a160d5,
 # tools/aml_image_v2_packer_new
 # Generated here, no vendor ROM involved:
-#   platform.conf, the merged dtb, the partition table and the misc BCB
+#   platform.conf, the merged dtb, the partition table, the misc BCB and the
+#   environment
 # The layout comes from the board dtb, /dtb.img in the root filesystem: the
 # kernel build produces it from the board dts, so the layout has one source.
 # USB stage 1 blobs:
 #   UBOOT.USB  the bootloader image after its first 48 KiB
 #   DDR.USB    the GXL reference bl2, built from amlogic-boot-fip
 # The tool splits this way too: the first 48 KiB run at DDRRun, the rest at UbootLoad.
-
-function networktermination_burn_blobs_dir() {
-	local dir
-	for dir in "${SRC}/cache/sources/amlogic-fip-blobs/networktermination" \
-		"${SRC}/userpatches/networktermination"; do
-		[[ -f "${dir}/bootloader.PARTITION" ]] || continue
-		echo "${dir}"
-		return 0
-	done
-	return 1
-}
 
 # The tool reads the DDR and the stage u-boot addresses from here. The values
 # are the factory ones, the stage 1 blobs are loaded by the BootROM before any
@@ -298,18 +288,24 @@ function networktermination_burn_make_fat16() {
 	PY
 }
 
-# The factory boot partition holds the mainline kernel, the board dtb and the
-# autoscripts. The root filesystem keeps the kernel and dtb as /boot.img and
-# /dtb.img for the same reason; /boot is the FAT partition, so the scripts come
-# from the build, not from the root filesystem.
-function networktermination_burn_make_boot_fat() {
-	local -r system="$1" out="$2" size="$3" dir="$4" serial="$5"
+# The root filesystem keeps the kernel and the dtb as /boot.img and /dtb.img.
+# The burning tool reads only the ext4 system partition, so both come from it.
+function networktermination_burn_dump_boot_files() {
+	local -r system="$1" dir="$2"
 
 	run_host_command_logged debugfs -R "\"dump /boot.img ${dir}/Image\"" "${system}"
 	run_host_command_logged debugfs -R "\"dump /dtb.img ${dir}/dtb.img\"" "${system}"
 	[[ -f "${dir}/Image" && -f "${dir}/dtb.img" ]] ||
 		exit_with_error "The root filesystem has no /boot.img or /dtb.img"
+}
+
+# The factory boot partition holds the mainline kernel, the board dtb and the
+# autoscripts. /boot is the FAT partition, so the scripts come from the build,
+# not from the root filesystem.
+function networktermination_burn_make_boot_fat() {
+	local -r out="$1" size="$2" dir="$3" serial="$4"
 	local file
+
 	for file in emmc_autoscript aml_autoscript; do
 		[[ -f "${dir}/${file}" ]] || exit_with_error "${file} is missing"
 	done
@@ -319,10 +315,9 @@ function networktermination_burn_make_boot_fat() {
 		"emmc_autoscript=${dir}/emmc_autoscript" "aml_autoscript=${dir}/aml_autoscript"
 }
 
-# The burning tool overwrites the environment after every burn, but preboot
-# runs `bcb uboot-command` before bootcmd: it executes the command in the
-# recovery field of the misc partition once and then clears it. Put the
-# autoscript load there, the first boot saves the environment itself.
+# The environment image starts the system and the burn handshake. The BCB is a
+# fallback: the default environment runs `bcb uboot-command`, which loads
+# aml_autoscript once if the environment image is rejected.
 function networktermination_burn_make_misc() {
 	local -r out="$1"
 
@@ -356,31 +351,37 @@ function networktermination_burn_make_ddr_usb() {
 }
 
 function networktermination_burn_make_image() {
-	local -r image="$1" blobs="$2" dir="$3" packer="$4"
+	local -r image="$1" bootloader="$2" dir="$3" packer="$4"
 
 	local -a partitions=()
 	mapfile -t partitions < <(sfdisk -d "${image}" 2> /dev/null | sed -n 's/.*start= *\([0-9]*\), *size= *\([0-9]*\).*/\1 \2/p')
 	[[ ${#partitions[@]} -ge 2 ]] ||
 		exit_with_error "Expected a boot and a root partition, found ${#partitions[@]}"
 
-	# The dtb gives system the space of the factory vendor, odm and data
-	# partitions, boot stays 32 MiB. The root filesystem goes to system, boot
+	# The board dtb gives system the space of the factory vendor, odm and data
+	# partitions, and boot 32 MiB. The root filesystem goes to system, boot
 	# carries the kernel and the dtb so the factory u-boot can start the eMMC
 	# without a USB stick.
-	local -ri system_size=0x19b400000 boot_size=0x2000000
 	local start size
 	read -r start size <<< "${partitions[${#partitions[@]} - 1]}"
 	local -ri rootfs_bytes=$((size * 512))
-	if [[ ${rootfs_bytes} -gt ${system_size} ]]; then
-		display_alert "networktermination-burn" "Root filesystem (${rootfs_bytes} bytes) does not fit the system partition (${system_size} bytes), no burn image" "wrn"
-		return 1
-	fi
+	local -ri boot_at=$(( ${partitions[0]%% *} * 512 ))
 	# Only the filesystem the image carries goes in, the rest of the partition
 	# is left alone by the tool.
 	run_host_command_logged dd if="${image}" of="${dir}/system.PARTITION" bs=512 skip="${start}" count="${size}" status=none
+	# The board dtb in the root filesystem is the only layout source: the table,
+	# the sizes and the burn boot partition all read it.
+	networktermination_burn_dump_boot_files "${dir}/system.PARTITION" "${dir}"
+	networktermination_burn_read_layout "${dir}/dtb.img" "${dir}/layout"
+	local -r system_size="$(awk '$1 == "system" { print $3 }' "${dir}/layout")"
+	local -r boot_size="$(awk '$1 == "boot" { print $3 }' "${dir}/layout")"
+	[[ -n "${system_size}" && -n "${boot_size}" ]] ||
+		exit_with_error "The board dtb has no system or boot partition"
+	if [[ ${rootfs_bytes} -gt $((system_size)) ]]; then
+		exit_with_error "Root filesystem (${rootfs_bytes} bytes) does not fit the system partition (${system_size} bytes)"
+	fi
 	# /etc/fstab mounts /boot by the boot partition serial, so the burn boot
 	# partition carries the serial of the image boot partition.
-	local -ri boot_at=$(( ${partitions[0]%% *} * 512 ))
 	local boot_serial boot_type
 	boot_type=$(dd if="${image}" bs=1 skip=$((boot_at + 82)) count=8 status=none)
 	if [[ "${boot_type}" == FAT32* ]]; then
@@ -389,17 +390,15 @@ function networktermination_burn_make_image() {
 		boot_serial=$(od -An -t x4 -j $((boot_at + 39)) -N 4 "${image}" | tr -d ' \n')
 	fi
 	[[ -n "${boot_serial}" ]] || exit_with_error "Cannot read the boot partition serial"
-	networktermination_burn_make_boot_fat "${dir}/system.PARTITION" "${dir}/boot.PARTITION" "${boot_size}" "${dir}" \
+	networktermination_burn_make_boot_fat "${dir}/boot.PARTITION" "${boot_size}" "${dir}" \
 		"0x${boot_serial}"
 
-	# The board dtb reached the root filesystem as /dtb.img and was dumped
-	# above for the boot partition: use the same file for the layout.
-	cp "${blobs}/bootloader.PARTITION" "${dir}/"
-	run_host_command_logged dd if="${blobs}/bootloader.PARTITION" of="${dir}/UBOOT.USB" bs=49152 skip=1 status=none
+	cp "${bootloader}" "${dir}/bootloader.PARTITION"
+	run_host_command_logged dd if="${dir}/bootloader.PARTITION" of="${dir}/UBOOT.USB" bs=49152 skip=1 status=none
 	networktermination_burn_make_ddr_usb "${dir}/DDR.USB" "${dir}"
 	networktermination_burn_make_platform_conf "${dir}/platform.conf"
 	networktermination_burn_make_misc "${dir}/misc.PARTITION"
-	networktermination_burn_read_layout "${dir}/dtb.img" "${dir}/layout"
+	networktermination_boot_make_env "${dir}/env.PARTITION"
 	networktermination_burn_make_mpt "${dir}/reserved.PARTITION" "${dir}/layout"
 	networktermination_burn_make_dtb "${dir}/dtb.img" "${dir}/layout" "${dir}/aml.dtb"
 	networktermination_burn_make_dtb_container "${dir}/aml.dtb" "${dir}/_aml_dtb.PARTITION"
@@ -415,6 +414,7 @@ function networktermination_burn_make_image() {
 	file="_aml_dtb.PARTITION"	main_type="PARTITION"	sub_type="_aml_dtb"
 	file="bootloader.PARTITION"	main_type="PARTITION"	sub_type="bootloader"
 	file="reserved.PARTITION"	main_type="PARTITION"	sub_type="reserved"
+	file="env.PARTITION"		main_type="PARTITION"	sub_type="env"
 	file="misc.PARTITION"		main_type="PARTITION"	sub_type="misc"
 	file="boot.PARTITION"		main_type="PARTITION"	sub_type="boot"
 	file="system.PARTITION"		main_type="PARTITION"	sub_type="system"
@@ -444,14 +444,11 @@ function networktermination_burn_make_image() {
 }
 
 function post_build_image__980_networktermination_burn() {
-	[[ "${BOARD}" == "networktermination" ]] || return 0
 	[[ -n "${version}" ]] || exit_with_error "version is not set"
 
-	local blobs
-	if ! blobs="$(networktermination_burn_blobs_dir)"; then
-		display_alert "networktermination-burn" "Board blobs missing, skipping burn image" "wrn"
-		return 0
-	fi
+	# shellcheck disable=SC2154 # image_artifacts_debs_reversioned is filled by the build
+	local -r uboot_deb="${DEB_STORAGE}/${image_artifacts_debs_reversioned[uboot]}"
+	[[ -f "${uboot_deb}" ]] || exit_with_error "No u-boot package at ${uboot_deb}"
 
 	# jethome-tools has the packer; build hosts are x86.
 	fetch_from_repo "https://github.com/jethome-iot/jethome-tools" "jethome-tools" "commit:bf2bd0a722f47127d8c05f3ecd303671b1a160d5"
@@ -463,11 +460,19 @@ function post_build_image__980_networktermination_burn() {
 	add_cleanup_handler cleanup_networktermination_burn_tmpdir
 	declare -g NETWORKTERMINATION_BURN_TMPDIR="${tmpdir}"
 
+	# The deb holds the container the image itself carries.
+	run_host_command_logged dpkg -x "${uboot_deb}" "${tmpdir}/u-boot"
+	# shellcheck disable=SC2153 # BRANCH and BOARD are build globals
+	local -r bootloader="${tmpdir}/u-boot/usr/lib/linux-u-boot-${BRANCH}-${BOARD}/u-boot.bin"
+	[[ -f "${bootloader}" ]] || exit_with_error "No u-boot.bin in ${uboot_deb}"
+
 	display_alert "networktermination-burn" "Building USB burn image" "info"
 	networktermination_bootscript "${tmpdir}" emmc_autoscript
 	networktermination_bootscript "${tmpdir}" aml_autoscript
-	if networktermination_burn_make_image "${DESTIMG}/${version}.img" "${blobs}" "${tmpdir}" "${packer}"; then
+	if networktermination_burn_make_image "${DESTIMG}/${version}.img" "${bootloader}" "${tmpdir}" "${packer}"; then
 		display_alert "networktermination-burn" "Burn image created: ${version}.burn.img" "ok"
+	else
+		exit_with_error "Burn image not created"
 	fi
 
 	execute_and_remove_cleanup_handler cleanup_networktermination_burn_tmpdir
